@@ -1,0 +1,113 @@
+:root {
+  --bg: #f5f7fb;
+  --card: #ffffff;
+  --line: #d7deea;
+  --text: #111827;
+  --muted: #56617a;
+  --accent: #1f4fff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Inter", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+  background: linear-gradient(160deg, #f0f4ff 0%, #fefefe 45%, #eef8ff 100%);
+}
+
+.report-root {
+  width: min(1024px, 94vw);
+  margin: 0 auto;
+  padding: 24px 0 48px;
+}
+
+.report-header {
+  margin-bottom: 28px;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.kicker {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.title {
+  margin: 6px 0;
+  font-size: 30px;
+}
+
+.section {
+  margin-top: 16px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.section h2 {
+  margin-top: 0;
+  font-size: 20px;
+}
+
+.kv-list {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.kv-list dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.claim-item {
+  margin-bottom: 10px;
+}
+
+.muted {
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+.claim-card,
+.evidence-card,
+.recommendation-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  background: #ffffff;
+}
+
+.claim-warning {
+  color: #92400e;
+}
+
+@media (max-width: 640px) {
+  .report-root {
+    width: 96vw;
+    padding-top: 12px;
+  }
+
+  .kv-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .section {
+    break-inside: avoid;
+  }
+}

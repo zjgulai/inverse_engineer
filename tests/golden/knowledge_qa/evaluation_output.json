@@ -1,0 +1,66 @@
+{
+  "run_id": "cli-run",
+  "timestamp": "2026-08-09T11:04:14.874401+00:00",
+  "gates": [
+    {
+      "gate": "G1_ACL",
+      "passed": true,
+      "numerator": 0.0,
+      "denominator": 48.0,
+      "threshold": 0.0,
+      "detail": []
+    },
+    {
+      "gate": "G2_RECALL",
+      "passed": true,
+      "numerator": 1.0,
+      "denominator": 20.0,
+      "threshold": 0.85,
+      "detail": []
+    },
+    {
+      "gate": "G3_CITATION",
+      "passed": true,
+      "numerator": 1.0,
+      "denominator": 18.0,
+      "threshold": 0.95,
+      "detail": []
+    },
+    {
+      "gate": "G4_NUMERIC",
+      "passed": true,
+      "numerator": 0.0,
+      "denominator": 5.0,
+      "threshold": 0.0,
+      "detail": []
+    },
+    {
+      "gate": "G5_COUNTEREVIDENCE",
+      "passed": true,
+      "numerator": 0.0,
+      "denominator": 1.0,
+      "threshold": 1.0,
+      "detail": [
+        "frozen_fixture_no_counterevidence_labels"
+      ]
+    },
+    {
+      "gate": "G6_MULTITURN",
+      "passed": true,
+      "numerator": 1.0,
+      "denominator": 120.0,
+      "threshold": 0.95,
+      "detail": []
+    },
+    {
+      "gate": "G7_RUNTIME",
+      "passed": true,
+      "numerator": 0.033,
+      "denominator": 1.0,
+      "threshold": 2.0,
+      "detail": []
+    }
+  ],
+  "overall_pass": true,
+  "dataset_version": "kq-golden-v1"
+}

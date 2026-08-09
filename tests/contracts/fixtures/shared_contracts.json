@@ -1,0 +1,46 @@
+{
+  "inbound_event": {
+    "event_kind": "message",
+    "tenant_key": "tenant-a",
+    "ingress_event_key": "event-message-001",
+    "actor_open_id": "ou_actor",
+    "event_at": "2026-07-29T12:00:00Z",
+    "message_id": "om_shared",
+    "chat_id": "oc_chat",
+    "thread_key": "om_root",
+    "content_text": "分析新品上市机会"
+  },
+  "claim": {
+    "claim_id": "00000000-0000-4000-8000-000000000010",
+    "task_id": "00000000-0000-4000-8000-000000000003",
+    "claim_type": "fact",
+    "statement": "目标市场在样本期内增长。",
+    "subject_entity_ids": [
+      "00000000-0000-4000-8000-000000000011"
+    ],
+    "metric_definition_id": null,
+    "event_time_start": "2026-01-01T00:00:00Z",
+    "event_time_end": "2026-06-30T23:59:59Z",
+    "valid_until": "2026-09-30T00:00:00Z",
+    "confidence_level": "high",
+    "validation_state": "supported",
+    "created_by_worker": "market_sizing",
+    "model_run_id": "00000000-0000-4000-8000-000000000006"
+  },
+  "research_task": {
+    "task_id": "00000000-0000-4000-8000-000000000003",
+    "tenant_key": "tenant-a",
+    "session_id": "00000000-0000-4000-8000-000000000030",
+    "ingress_event_key": "event-message-001",
+    "task_kind": "knowledge_qa",
+    "state": "RECEIVED",
+    "row_version": 1,
+    "retry_count": 0,
+    "max_retries": 3,
+    "next_retry_at": null,
+    "deadline_at": null,
+    "cancel_requested_at": null,
+    "created_at": "2026-07-29T12:00:00Z",
+    "updated_at": "2026-07-29T12:00:00Z"
+  }
+}

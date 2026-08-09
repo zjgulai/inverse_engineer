@@ -1,0 +1,93 @@
+{
+  "provenance": "synthetic_contract_fixture",
+  "dataset_version": "pbk-adversarial-v1",
+  "description": "PBK 报告已知方法论缺陷的对抗性黄金期望。每个 adversarial_case 对应一个设计规格中列出的口径冲突或方法论缺陷。",
+  "adversarial_cases": [
+    {
+      "case_id": "pbk-001-instagram-window-conflict",
+      "title": "Instagram 月表 381 vs 245 口径冲突",
+      "description": "报告第一处声明抓取 381 条 Instagram 帖（akima 说明），但数据口径部分标注官方公开帖文仅 245 篇（2025-12 至 2026-07），两处窗口口径无法对齐。",
+      "section_ref": "Hero + Data Scope",
+      "expected_finding": "numeric_conflict",
+      "required_detection": "contested",
+      "violated_validators": [
+        "numeric_tokens"
+      ],
+      "evidence_snippets": [
+        "381 条 Instagram 帖",
+        "245 篇(2025-12 至 2026-07)"
+      ],
+      "rationale": "同一报告内两个 IG 帖文数量（381 vs 245）窗口口径不可调和，属于指标语义漂移。"
+    },
+    {
+      "case_id": "pbk-002-comment-classification-gap",
+      "title": "评论分类覆盖率不足",
+      "description": "报告声明抓取 364 条实质评论，但仅明确归类 193 条；分类覆盖率为 193/364（约 53%），并非 100%。",
+      "section_ref": "VOC / Channel Analysis",
+      "expected_finding": "incomplete_coverage",
+      "required_detection": "contested",
+      "violated_validators": [
+        "numeric_tokens",
+        "independence"
+      ],
+      "evidence_snippets": [
+        "364 条实质内容",
+        "193 条明确归类"
+      ],
+      "rationale": "53% 的分类覆盖率不足以支撑对剩余 47% 评论来源的确定性推断。"
+    },
+    {
+      "case_id": "pbk-003-follower-reach-conflation",
+      "title": "79 个达人粉丝和 ≠ 触达",
+      "description": "79 个达人被描述为分发矩阵，中位互动 882，但报告中未提供去重触达数、付费/有机拆分，也未排除同一达人跨平台重复计数。",
+      "section_ref": "Influencer Network",
+      "expected_finding": "metric_semantic_drift",
+      "required_detection": "rejected",
+      "violated_validators": [
+        "numeric_tokens",
+        "independence"
+      ],
+      "evidence_snippets": [
+        "79 人达人网",
+        "矩阵"
+      ],
+      "rationale": "单个定量指标（粉丝和）的语义被升级为另一个定量指标（触达），中间缺少去重和有机/付费拆分。"
+    },
+    {
+      "case_id": "pbk-004-parent-spend-sub-brand-attribution",
+      "title": "母公司广告规模用于解释子品牌策略",
+      "description": "报告用母公司 Williams-Sonoma $5.677 亿广告费来解释 PBK 子品牌的流量策略，但没有提供 PBK 专属广告投入或归属证据。",
+      "section_ref": "Channel Analysis / Paid Media",
+      "expected_finding": "missing_attribution",
+      "required_detection": "contested",
+      "violated_validators": [
+        "independence",
+        "counterevidence"
+      ],
+      "evidence_snippets": [
+        "$5.677亿",
+        "母公司年广告费",
+        "Williams-Sonoma"
+      ],
+      "rationale": "母公司层面的汇总数字不能作为子品牌广告策略的直接证据；缺少下钻归属链。"
+    },
+    {
+      "case_id": "pbk-005-correlation-as-causation",
+      "title": "低互动 / 搜索下降 → 战略意图（相关≠因果）",
+      "description": "报告将自然社媒低互动、搜索量下降、公开岗位和网页入口等观察数据直接推定为战略意图和因果关系，而缺少能证明品牌管理层主动决策的证据。",
+      "section_ref": "Executive Summary / Conclusion",
+      "expected_finding": "causal_overreach",
+      "required_detection": "contested",
+      "violated_validators": [
+        "counterevidence",
+        "independence"
+      ],
+      "evidence_snippets": [
+        "自然社媒极弱",
+        "不需要 Momcozy 式的",
+        "解释"
+      ],
+      "rationale": "相关性不等于因果；将低互动推成主动战略选择属于过度推断。"
+    }
+  ]
+}

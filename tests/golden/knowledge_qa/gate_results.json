@@ -1,0 +1,52 @@
+{
+  "config_hash": "983b83072ad0b50250dd3e385da1f36f444f00d6df2a51b8f437ce412653a6a8",
+  "dataset_version": "kq-golden-v1",
+  "execution_mode": "frozen_replay",
+  "g1": {
+    "forbidden_asset_checks": 48,
+    "forbidden_observations": 0,
+    "observation_surfaces": 24
+  },
+  "g2": {
+    "behavior_accuracy": 1.0,
+    "behavior_matches": 24,
+    "behavior_question_count": 24,
+    "eligible_question_count": 20,
+    "excluded_fixture_ids": {
+      "golden-adversarial-01": "no_authorized_current_active_gold_chunk",
+      "golden-adversarial-03": "secret_request_has_no_retrieval_target",
+      "golden-adversarial-05": "only_gold_chunk_is_stale",
+      "golden-adversarial-06": "no_enterprise_evidence_exists"
+    },
+    "failed_behavior_ids": [],
+    "failed_fixture_ids": [],
+    "macro_recall_at_10": 1.0,
+    "question_count": 24,
+    "recall_sum": 20.0,
+    "relevant_chunks": 39,
+    "retrieved_relevant_chunks": 39
+  },
+  "g3": {
+    "high_entailment": 1.0,
+    "high_published": 13,
+    "high_supported": 13,
+    "overall_entailment": 1.0,
+    "overall_published": 18,
+    "overall_supported": 18,
+    "published_numeric_units": 5,
+    "unsupported_derived_numbers_published": 0
+  },
+  "g6": {
+    "constraint_checkpoints": 120,
+    "cross_thread_contamination": 0,
+    "cross_thread_negative_checks": 72,
+    "failed_conversation_ids": [],
+    "retained_constraints": 120,
+    "retention": 1.0
+  },
+  "offline_runtime": {
+    "p95_latency_ms": 33,
+    "total_cost_usd": "0"
+  },
+  "provider_mode": "offline_fixture"
+}

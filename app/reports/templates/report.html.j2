@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Research Report {{ bundle.report_id }}</title>
+    <style>
+      {{ inline_css | safe }}
+    </style>
+  </head>
+  <body>
+    <main class="report-root">
+      <header class="report-header">
+        <p class="kicker">Research report artifact</p>
+        <h1 class="title">GTM Research Report</h1>
+        <p>Task {{ bundle.task_id }}</p>
+        <p>Report {{ bundle.report_id }} · Version {{ bundle.report_version }}</p>
+        <p>Audit {{ bundle.audit_id }}</p>
+        <p>Generated {{ bundle.generated_at }}</p>
+        <p>Data cutoff {{ bundle.data_cutoff_at or "n/a" }}</p>
+      </header>
+
+      <section class="section section-contract" id="research-contract">
+        <h2>Research Contract</h2>
+        <dl class="kv-list">
+          <div>
+            <dt>Tenant</dt>
+            <dd>{{ bundle.tenant_key }}</dd>
+          </div>
+          <div>
+            <dt>Objective</dt>
+            <dd>{{ bundle.research_contract.objective }}</dd>
+          </div>
+          <div>
+            <dt>Decision Context</dt>
+            <dd>{{ bundle.research_contract.decision_context }}</dd>
+          </div>
+          <div>
+            <dt>Time Range</dt>
+            <dd>
+              {{ bundle.research_contract.time_range.start_at.isoformat() }}
+              to
+              {{ bundle.research_contract.time_range.end_at.isoformat() }}
+            </dd>
+          </div>
+          <div>
+            <dt>Subquestions</dt>
+            <dd>{{ bundle.research_contract.subquestions|length }}</dd>
+          </div>
+          <div>
+            <dt>Included Sources</dt>
+            <dd>
+              {% for source in bundle.research_contract.included_sources %}
+                {{ source }}{% if not loop.last %}, {% endif %}
+              {% endfor %}
+            </dd>
+          </div>
+          <div>
+            <dt>Excluded Sources</dt>
+            <dd>
+              {% if bundle.research_contract.excluded_sources %}
+                {% for source in bundle.research_contract.excluded_sources %}
+                  {{ source }}{% if not loop.last %}, {% endif %}
+                {% endfor %}
+              {% else %}
+                none
+              {% endif %}
+            </dd>
+          </div>
+          <div>
+            <dt>Budget</dt>
+            <dd>
+              USD {{ bundle.research_contract.max_cost_usd }} / {{
+              bundle.research_contract.max_wall_minutes }} minutes
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="section section-summary" id="executive-summary">
+        <h2>Executive Summary</h2>
+        <p>Published claim count: {{ executive_claims|length }}</p>
+        <ul>
+          {% for claim in executive_claims %}
+            <li class="claim-item">
+              <strong>{{ loop.index }}.</strong>
+              {{ claim.claim.statement }}
+              <span class="muted">(id: {{ claim.claim.claim_id }}, state: {{ claim.claim.validation_state.value }})</span>
+            </li>
+          {% else %}
+            <li>No executive claims were provided.</li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="section" id="evidence-map">
+        <h2>Evidence Map</h2>
+        <p>Evidence entries: {{ claims_by_section[report_sections[2]]|length }}</p>
+        {% for evidence in bundle.evidence_map %}
+          <article class="evidence-card">
+            <h3>Claim {{ evidence.claim_id }}</h3>
+            <p>Chunk {{ evidence.chunk_id }} from {{ evidence.source_locator }}</p>
+            <p>{{ evidence.quote }}</p>
+          </article>
+        {% else %}
+          <p>No evidence map entries.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="channel-analysis">
+        <h2>Channel Analysis</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[3]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[3]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No channel analysis claims.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="voc-jtbd">
+        <h2>VOC / JTBD</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[4]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[4]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No VOC/JTBD entries.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="reasoning-chain">
+        <h2>Reasoning Chain</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[5]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[5]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No reasoning chain entries.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="adversarial-audit">
+        <h2>Adversarial Audit</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[6]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[6]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No adversarial findings.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="transferability">
+        <h2>Transferability</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[7]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[7]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No transferability notes.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="action-validation-plan">
+        <h2>Action &amp; Validation Plan</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[8]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[8]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No action plan entries.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section" id="methods-appendix">
+        <h2>Methods Appendix</h2>
+        <p>Claims in this section: {{ claims_by_section[report_sections[9]]|length }}</p>
+        {% for claim in claims_by_section[report_sections[9]] %}
+          {% include "claim_card.html.j2" %}
+        {% else %}
+          <p>No methods appendix details.</p>
+        {% endfor %}
+      </section>
+
+      <section class="section section-missing">
+        <h2>Missing Sources</h2>
+        <ul>
+          {% for failure in bundle.missing_sources %}
+            <li>{{ failure.source_locator }} ({{ failure.connector_name.value }}) · {{ failure.code.value }}</li>
+          {% else %}
+            <li>None</li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="section section-recommendations">
+        <h2>Recommendations</h2>
+        {% for recommendation in bundle.recommendations %}
+          <article class="recommendation-card">
+            <h3>{{ recommendation.hypothesis }}</h3>
+            <p>Owner: {{ recommendation.owner }}</p>
+            <p>Input conditions: {{ recommendation.input_conditions }}</p>
+            <p>Lead KPI: {{ recommendation.leading_kpi }}</p>
+            <p>Experiment method: {{ recommendation.experiment_method }}</p>
+            <p>Stop condition: {{ recommendation.stop_condition }}</p>
+            <p>Risk boundary: {{ recommendation.risk_boundary }}</p>
+          </article>
+        {% else %}
+          <p>No recommendations.</p>
+        {% endfor %}
+      </section>
+    </main>
+  </body>
+</html>

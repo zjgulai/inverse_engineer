@@ -1,0 +1,164 @@
+<article class="claim-card" data-claim-id="{{ claim.claim.claim_id }}" data-state="{{ claim.claim.validation_state.value }}">
+  <header class="claim-card-header">
+    <h3>{{ claim.claim.statement }}</h3>
+    <p class="muted">
+      {{ claim.section.value }} · {{ claim.claim.claim_type.value }} · {{ claim.claim.validation_state.value }}
+      · Order {{ claim.order }}
+    </p>
+    <p class="muted">
+      Confidence {{ claim.claim.confidence_level.value }}
+    </p>
+  </header>
+
+  <dl class="kv-list">
+    <div>
+      <dt>Claim ID</dt>
+      <dd>{{ claim.claim.claim_id }}</dd>
+    </div>
+    <div>
+      <dt>Task ID</dt>
+      <dd>{{ claim.claim.task_id }}</dd>
+    </div>
+    <div>
+      <dt>Validation state</dt>
+      <dd>{{ claim.claim.validation_state.value }}</dd>
+    </div>
+    {% if claim.claim.valid_until is not none %}
+      <div>
+        <dt>Valid until</dt>
+        <dd>{{ claim.claim.valid_until }}</dd>
+      </div>
+    {% endif %}
+    {% if claim.claim.event_time_start is not none and claim.claim.event_time_end is not none %}
+      <div>
+        <dt>Event window</dt>
+        <dd>{{ claim.claim.event_time_start }} to {{ claim.claim.event_time_end }}</dd>
+      </div>
+    {% endif %}
+    {% if claim.claim.metric_definition_id is not none %}
+      <div>
+        <dt>Metric definition</dt>
+        <dd>{{ claim.claim.metric_definition_id }}</dd>
+      </div>
+    {% endif %}
+    <div>
+      <dt>Evidence</dt>
+      <dd>{{ claim.evidence|length }}</dd>
+    </div>
+    <div>
+      <dt>Counter evidence</dt>
+      <dd>{{ claim.counter_evidence|length }}</dd>
+    </div>
+    {% if claim.citation_verification is not none %}
+      <div>
+        <dt>Citation outcome</dt>
+        <dd>{{ claim.citation_verification.verification.outcome }}</dd>
+      </div>
+      <div>
+        <dt>Verified at</dt>
+        <dd>{{ claim.citation_verification.verification.verified_at }}</dd>
+      </div>
+    {% endif %}
+  </dl>
+
+  {% if claim.evidence %}
+    <div>
+      <h4>Supporting evidence</h4>
+      <ul>
+        {% for item in claim.evidence %}
+          {% set mapped = (
+            bundle.evidence_map
+            | selectattr("claim_id", "equalto", claim.claim.claim_id)
+            | selectattr("chunk_id", "equalto", item.chunk_id)
+            | list
+          ) %}
+          {% set locator = mapped[0].source_locator if mapped else "unresolved locator" %}
+          <li>
+            <strong>{{ item.chunk_id }}</strong>
+            <span class="muted">{{ item.relation.value }}</span>
+            <span class="muted">root source {{ item.root_source_id }}</span>
+            <span>{{ locator }}</span>
+            {% if not item.entailment_verified %}
+              <span class="claim-warning">warning: entailment unverified</span>
+            {% endif %}
+            {% if not item.evidence_valid %}
+              <span class="claim-warning">warning: evidence invalid</span>
+            {% endif %}
+            {% if item.numeric_reproduced is false %}
+              <span class="claim-warning">warning: numeric not reproduced</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if claim.counter_evidence %}
+    <div>
+      <h4>Counter evidence</h4>
+      <ul>
+        {% for item in claim.counter_evidence %}
+          {% set mapped = (
+            bundle.evidence_map
+            | selectattr("claim_id", "equalto", claim.claim.claim_id)
+            | selectattr("chunk_id", "equalto", item.chunk_id)
+            | list
+          ) %}
+          {% set locator = mapped[0].source_locator if mapped else "unresolved locator" %}
+          <li>
+            <strong>{{ item.chunk_id }}</strong>
+            <span class="muted">{{ item.relation.value }}</span>
+            <span class="muted">root source {{ item.root_source_id }}</span>
+            <span>{{ locator }}</span>
+            {% if not item.entailment_verified %}
+              <span class="claim-warning">warning: entailment unverified</span>
+            {% endif %}
+            {% if not item.evidence_valid %}
+              <span class="claim-warning">warning: evidence invalid</span>
+            {% endif %}
+            {% if item.numeric_reproduced is false %}
+              <span class="claim-warning">warning: numeric not reproduced</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if claim.citation_verification is not none %}
+    <div>
+      <h4>Citation verification</h4>
+      <dl class="kv-list">
+        <div>
+          <dt>Outcome</dt>
+          <dd>{{ claim.citation_verification.verification.outcome }}</dd>
+        </div>
+        <div>
+          <dt>Publishable</dt>
+          <dd>{{ claim.citation_verification.verification.publishable }}</dd>
+        </div>
+        <div>
+          <dt>Numeric verification</dt>
+          <dd>
+            {% for verdict in claim.citation_verification.verification.verdicts %}
+              {{ verdict.code.value }} -> {{ "pass" if verdict.numeric_grounded is sameas true else ("fail" if verdict.numeric_grounded is sameas false else "n/a") }}
+              {% if not loop.last %}; {% endif %}
+            {% else %}
+              n/a
+            {% endfor %}
+          </dd>
+        </div>
+        <div>
+          <dt>Publication missing facets</dt>
+          <dd>
+            {% if claim.citation_verification.publication.missing_facets %}
+              {{ claim.citation_verification.publication.missing_facets | join(", ") }}
+            {% else %}
+              none
+            {% endif %}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  {% endif %}
+</article>
