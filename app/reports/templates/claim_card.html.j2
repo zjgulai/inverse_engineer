@@ -1,4 +1,5 @@
-<article class="claim-card" data-claim-id="{{ claim.claim.claim_id }}" data-state="{{ claim.claim.validation_state.value }}">
+{% set publication_label = publication_labels.get(claim.claim.claim_id) %}
+<article class="claim-card{% if publication_label %} {{ publication_label.css_class }}{% endif %}" data-claim-id="{{ claim.claim.claim_id }}" data-state="{{ claim.claim.validation_state.value }}">
   <header class="claim-card-header">
     <h3>{{ claim.claim.statement }}</h3>
     <p class="muted">
@@ -8,6 +9,9 @@
     <p class="muted">
       Confidence {{ claim.claim.confidence_level.value }}
     </p>
+    {% if publication_label %}
+      <p class="publication-label">{{ publication_label.text }}</p>
+    {% endif %}
   </header>
 
   <dl class="kv-list">
@@ -67,7 +71,7 @@
       <ul>
         {% for item in claim.evidence %}
           {% set mapped = (
-            bundle.evidence_map
+            evidence_map
             | selectattr("claim_id", "equalto", claim.claim.claim_id)
             | selectattr("chunk_id", "equalto", item.chunk_id)
             | list
@@ -99,7 +103,7 @@
       <ul>
         {% for item in claim.counter_evidence %}
           {% set mapped = (
-            bundle.evidence_map
+            evidence_map
             | selectattr("claim_id", "equalto", claim.claim.claim_id)
             | selectattr("chunk_id", "equalto", item.chunk_id)
             | list

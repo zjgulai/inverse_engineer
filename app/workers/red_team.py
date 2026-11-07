@@ -1,92 +1,133 @@
-"""Red Team Worker — adversarial review with 5 typed counterevidence findings.
-
-Rules: every high-impact inference needs counter-search or SOURCE_UNAVAILABLE; red-team = review records only, NOT adjudicator.
-"""
+"""Red Team domain policy bound to exact high-impact prior Claims."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from collections.abc import Set
+from typing import Literal, cast
+from uuid import UUID
 
-from app.evidence.contracts import ClaimType, ConfidenceLevel, Observation, ValidationState
-from app.validation.counterevidence import CounterevidenceCategory, CounterevidenceRecord
+from pydantic import model_validator
+
+from app.evidence.contracts import (
+    ClaimType,
+    CounterevidenceCategory,
+    ValidationState,
+)
 from app.workers.base import BaseWorker
 from app.workers.contracts import (
-    Contradiction,
-    EvidenceGap,
-    MetricRequest,
-    ProposedClaim,
-    WorkerInput,
+    CounterreviewAttestation,
     WorkerRunContext,
+    WorkerStructuredDraft,
+)
+from app.workers.projector import WorkerDraftError, _derived_id
+
+_COUNTEREVIDENCE_CATEGORIES = frozenset(
+    {
+        "common_root",
+        "alternative_explanation",
+        "causal_leap",
+        "time_metric_mismatch",
+        "regulatory_risk",
+    }
 )
 
 
+def _assert_all_five_categories_present(categories_present: Set[object]) -> None:
+    present = {
+        value
+        for item in categories_present
+        if isinstance((value := getattr(item, "value", None)), str)
+    }
+    missing = _COUNTEREVIDENCE_CATEGORIES - present
+    if missing or len(categories_present) != len(_COUNTEREVIDENCE_CATEGORIES):
+        raise ValueError(
+            "red-team must cover all 5 counterevidence categories; "
+            f"missing: {sorted(missing)}"
+        )
+
+
+class RedTeamDraft(WorkerStructuredDraft):
+    review_mode: Literal["counter_search"]
+    counter_search_completed: bool
+    categories_checked: tuple[CounterevidenceCategory, ...]
+
+    @model_validator(mode="after")
+    def _validate_producer_completion(self) -> RedTeamDraft:
+        if not self.counter_search_completed:
+            raise ValueError("red-team counter-search completion must be true")
+        categories = set(self.categories_checked)
+        if len(categories) != len(self.categories_checked):
+            raise ValueError(
+                "red-team must cover all 5 counterevidence categories exactly once"
+            )
+        _assert_all_five_categories_present(categories)
+        return self
+
+
 class RedTeamWorker(BaseWorker):
+    draft_type = RedTeamDraft
+
     @property
     def worker_name(self) -> str:
         return "red_team"
 
-    async def _execute_impl(
-        self,
-        input: WorkerInput,
+    @staticmethod
+    def _validate_domain_draft(
+        draft: WorkerStructuredDraft,
         context: WorkerRunContext,
-    ) -> tuple[
-        list[Observation],
-        list[MetricRequest],
-        list[ProposedClaim],
-        list[EvidenceGap],
-        list[Contradiction],
-        str,
-    ]:
-        observations: list[Observation] = []
-        metric_requests: list[MetricRequest] = []
-        proposed_claims: list[ProposedClaim] = []
-        gaps: list[EvidenceGap] = []
-        contradictions: list[Contradiction] = []
-
-        window_str = f"{context.time_start.date()}/{context.time_end.date()}"
-        zero_uuid = UUID("00000000-0000-0000-0000-000000000000")
-        first_src = input.allowed_source_ids[0] if input.allowed_source_ids else zero_uuid
-
-        for category in CounterevidenceCategory:
-            record = self._make_counterevidence_record(
-                task_id=input.task_id,
-                target_claim_id=uuid4(),
-                category=category,
+        prior_claim_ids: set[UUID],
+    ) -> None:
+        typed = cast(RedTeamDraft, draft)
+        review_targets = [
+            review.target_claim_id for review in typed.counterevidence_reviews
+        ]
+        expected = set(context.high_impact_claim_ids)
+        if len(set(review_targets)) != len(review_targets) or set(review_targets) != expected:
+            raise WorkerDraftError(
+                "Red Team must review every exact high-impact Claim once"
             )
-            obs_text = f"[RED-TEAM] {category.value}: {record.description}"
-            observations.append(
-                Observation(
-                    observation_id=uuid4(),
-                    tenant_key=self.worker_name,
-                    task_id=input.task_id,
-                    source_revision_id=first_src,
-                    source_locator=f"red-team://finding/{uuid4().hex[:12]}",
-                    statement=obs_text[:10000],
-                    event_time=None,
-                    captured_at=datetime.now(UTC),
-                )
-            )
+        if expected - prior_claim_ids:
+            raise WorkerDraftError("high-impact Claim is not an exact prior Claim")
+        if typed.proposed_claims:
+            raise WorkerDraftError("Red Team emits review records, not new Claims")
 
-        proposed_claims.append(
-            ProposedClaim(
-                claim_type=ClaimType.INFERENCE,
-                statement=f"Red-team review: 5 typed counterevidence findings for {context.market_country}",
-                subject_entity_ids=[],
-                metric_request_id=None,
-                event_time_start=context.time_start,
-                event_time_end=context.time_end,
-                confidence_level=ConfidenceLevel.MEDIUM,
-                source_ids=list(input.allowed_source_ids),
-                window=window_str,
-                grain=context.market_locale,
-                timezone=context.market_timezone,
-                worker_note="Red-team = review records only; NOT final adjudicator. Claims marked as INFERENCE.",
-            )
+    @staticmethod
+    def _build_counterreview_attestation(
+        draft: WorkerStructuredDraft,
+        context: WorkerRunContext,
+    ) -> CounterreviewAttestation | None:
+        typed = cast(RedTeamDraft, draft)
+        if context.execution_spec_hash is None:
+            raise WorkerDraftError("Red Team requires its exact execution spec hash")
+        reviewed_target_claim_ids = tuple(
+            review.target_claim_id for review in typed.counterevidence_reviews
         )
-
-        stop_reason = "evidence_sufficient" if proposed_claims else "no_data"
-        return observations, metric_requests, proposed_claims, gaps, contradictions, stop_reason
+        payload = {
+            "execution_spec_hash": context.execution_spec_hash,
+            "expected_target_claim_ids": [
+                str(claim_id) for claim_id in context.high_impact_claim_ids
+            ],
+            "reviewed_target_claim_ids": [
+                str(claim_id) for claim_id in reviewed_target_claim_ids
+            ],
+            "counter_search_completed": typed.counter_search_completed,
+            "categories_checked": [
+                category.value for category in typed.categories_checked
+            ],
+        }
+        return CounterreviewAttestation(
+            attestation_id=_derived_id(
+                context.worker_run_id,
+                "counterreview_attestation",
+                0,
+                payload,
+            ),
+            execution_spec_hash=context.execution_spec_hash,
+            expected_target_claim_ids=context.high_impact_claim_ids,
+            reviewed_target_claim_ids=reviewed_target_claim_ids,
+            counter_search_completed=True,
+            categories_checked=typed.categories_checked,
+        )
 
     @staticmethod
     def _assert_counter_search_completed(
@@ -96,28 +137,23 @@ class RedTeamWorker(BaseWorker):
     ) -> None:
         if not has_counter_search and not has_source_unavailable:
             raise ValueError(
-                f"high-impact inference requires completed counter-search or SOURCE_UNAVAILABLE; "
-                f"target: '{target_claim_statement[:100]}'"
+                "high-impact inference requires completed counter-search or "
+                f"SOURCE_UNAVAILABLE; target: '{target_claim_statement[:100]}'"
             )
 
     @staticmethod
     def _assert_not_self_supported(validation_state: ValidationState) -> None:
         if validation_state == ValidationState.SUPPORTED:
             raise ValueError(
-                "red-team cannot mark its own Claim as supported; review records only, not final adjudications"
+                "red-team cannot mark its own Claim as supported; "
+                "review records only, not final adjudications"
             )
 
     @staticmethod
     def _assert_all_five_categories_present(
-        categories_present: set[CounterevidenceCategory],
+        categories_present: set[object],
     ) -> None:
-        all_categories = set(CounterevidenceCategory)
-        missing = all_categories - categories_present
-        if missing:
-            raise ValueError(
-                f"red-team must cover all 5 counterevidence categories; "
-                f"missing: {sorted(m.value for m in missing)}"
-            )
+        _assert_all_five_categories_present(categories_present)
 
     @staticmethod
     def _assert_not_final_adjudicator(
@@ -128,43 +164,3 @@ class RedTeamWorker(BaseWorker):
             raise ValueError(
                 "red-team cannot mark its own FACT claim as supported; review records only"
             )
-
-    def _make_counterevidence_record(
-        self,
-        task_id: UUID,
-        target_claim_id: UUID,
-        category: CounterevidenceCategory,
-    ) -> CounterevidenceRecord:
-        descriptions: dict[CounterevidenceCategory, str] = {
-            CounterevidenceCategory.COMMON_ROOT: (
-                "Common root cause; correlation may not imply causation"
-            ),
-            CounterevidenceCategory.ALTERNATIVE_EXPLANATION: (
-                "Alternative explanation: market trend, not competitive action"
-            ),
-            CounterevidenceCategory.CAUSAL_LEAP: (
-                "Causal leap: sequence seen but mechanism not established"
-            ),
-            CounterevidenceCategory.TIME_METRIC_MISMATCH: (
-                "Time/metric mismatch: data window misaligned with claimed effect"
-            ),
-            CounterevidenceCategory.REGULATORY_RISK: (
-                "Regulatory risk: action may face compliance barriers"
-            ),
-        }
-        severities: dict[CounterevidenceCategory, str] = {
-            CounterevidenceCategory.COMMON_ROOT: "medium",
-            CounterevidenceCategory.ALTERNATIVE_EXPLANATION: "high",
-            CounterevidenceCategory.CAUSAL_LEAP: "high",
-            CounterevidenceCategory.TIME_METRIC_MISMATCH: "medium",
-            CounterevidenceCategory.REGULATORY_RISK: "high",
-        }
-        return CounterevidenceRecord(
-            counterevidence_id=uuid4(),
-            task_id=task_id,
-            target_claim_id=target_claim_id,
-            category=category,
-            description=descriptions[category],
-            severity=severities[category],
-            evidence_reference=f"red-team://review/{category.value}",
-        )

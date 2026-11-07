@@ -12,15 +12,12 @@ from app.evidence.contracts import (
     ClaimRecord,
     ClaimType,
 )
-from app.research.contracts import ConnectorKind, ResearchContract
+from app.research.contracts import (
+    ResearchContract,
+    SourceFailure,
+    SourceFailureCode,
+)
 from app.validation.citations import CitationVerificationResult
-
-
-class SourceFailureCode(StrEnum):
-    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
-    FORBIDDEN = "FORBIDDEN"
-    EMPTY = "EMPTY"
-    NETWORK = "NETWORK"
 
 
 class ReportSection(StrEnum):
@@ -36,14 +33,6 @@ class ReportSection(StrEnum):
     METHODS_APPENDIX = "methods_appendix"
 
 
-class SourceFailure(ContractModel):
-    source_id: UUID
-    source_locator: NonEmptyStr
-    connector_name: ConnectorKind
-    code: SourceFailureCode
-    detail: NonEmptyStr
-
-
 class ReportClaim(ContractModel):
     claim: ClaimRecord
     section: ReportSection
@@ -55,6 +44,7 @@ class ReportClaim(ContractModel):
 
 class ReportRecommendation(ContractModel):
     recommendation_id: UUID
+    claim_id: UUID
     hypothesis: NonEmptyStr
     owner: NonEmptyStr
     input_conditions: NonEmptyStr
@@ -66,10 +56,12 @@ class ReportRecommendation(ContractModel):
 
 
 class ReportEvidence(ContractModel):
+    claim_evidence_id: UUID
     claim_id: UUID
     chunk_id: UUID
     source_id: UUID
     source_revision_id: UUID
+    root_source_id: UUID
     source_locator: NonEmptyStr
     locator_span: NonEmptyStr
     is_stale: bool = False

@@ -94,21 +94,14 @@ def _bundle(*, report_id: UUID, report_version: int) -> ReportBundle:
         data_cutoff_at=_dt("2026-08-01T09:50:00+00:00"),
         executive_claim_ids=(claim_id,),
         claims=(
-            _claim(claim_id=claim_id, statement="Primary claim", section=ReportSection.EXECUTIVE_SUMMARY),
+            _claim(
+                claim_id=claim_id,
+                statement="Primary claim",
+                section=ReportSection.EXECUTIVE_SUMMARY,
+            ),
         ),
         recommendations=(),
-        evidence_map=(
-            {
-                "claim_id": claim_id,
-                "chunk_id": UUID("00000000-0000-4000-8000-000000000801"),
-                "source_id": UUID("00000000-0000-4000-8000-000000000802"),
-                "source_revision_id": UUID("00000000-0000-4000-8000-000000000803"),
-                "source_locator": "https://example.test/report",
-                "locator_span": "p1",
-                "quote": "Observed growth from source.",
-                "citation_id": UUID("00000000-0000-4000-8000-000000000804"),
-            },
-        ),
+        evidence_map=(),
         missing_sources=(
             {
                 "source_id": UUID("00000000-0000-4000-8000-000000000901"),

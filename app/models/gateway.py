@@ -1,9 +1,12 @@
+from collections.abc import Callable
 from typing import Protocol, TypeVar
+from uuid import UUID
 
-from app.core.types import ContractModel
+from app.core.types import ContractModel, SHA256Hex
 from app.models.contracts import ModelRequest
 
 OutputT = TypeVar("OutputT", bound=ContractModel)
+StructuredOutputValidator = Callable[[OutputT], OutputT]
 
 
 class ModelGatewayFailure(RuntimeError):
@@ -19,4 +22,27 @@ class ModelGateway(Protocol):
         self,
         request: ModelRequest,
         output_type: type[OutputT],
+        *,
+        execution_spec_hash: SHA256Hex | None = None,
+        context_validator: StructuredOutputValidator[OutputT] | None = None,
     ) -> OutputT: ...
+
+
+class TypedModelOutputReplay(Protocol):
+    async def load(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        execution_spec_hash: SHA256Hex | None = None,
+        context_validator: StructuredOutputValidator[OutputT] | None = None,
+    ) -> OutputT | None: ...
+
+
+class WorkerModelBudgetAuthority(Protocol):
+    async def reserve_worker_model(
+        self,
+        request: ModelRequest,
+        *,
+        execution_spec_hash: SHA256Hex,
+    ) -> UUID: ...

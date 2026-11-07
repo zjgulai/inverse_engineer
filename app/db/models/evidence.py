@@ -127,6 +127,12 @@ class Chunk(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("tenant_key", "source_revision_id", "content_hash", "locator_hash"),
+        UniqueConstraint(
+            "tenant_key",
+            "chunk_id",
+            "source_revision_id",
+            name="uq_chunks_tenant_chunk_revision",
+        ),
         CheckConstraint(
             "status IN ('active', 'stale', 'deleted', 'forbidden')",
             name="chunk_status",
@@ -421,6 +427,38 @@ class ModelRun(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("tenant_key", "request_id"),
+        UniqueConstraint(
+            "tenant_key",
+            "task_id",
+            "model_run_id",
+            name="uq_model_runs_tenant_task_run",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_key", "task_id", "work_item_id"],
+            [
+                "research_work_items.tenant_key",
+                "research_work_items.task_id",
+                "research_work_items.work_item_id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_key", "task_id", "budget_reservation_id"],
+            [
+                "budget_reservations.tenant_key",
+                "budget_reservations.task_id",
+                "budget_reservations.reservation_id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(work_item_id IS NULL AND execution_spec_hash IS NULL "
+            "AND budget_reservation_id IS NULL) OR "
+            "(work_item_id IS NOT NULL "
+            "AND execution_spec_hash ~ '^[0-9a-f]{64}$' "
+            "AND budget_reservation_id IS NOT NULL)",
+            name="model_run_worker_budget_binding_all_or_none",
+        ),
         CheckConstraint(
             "status IN ('running', 'succeeded', 'failed', 'cancelled')",
             name="model_run_status",
@@ -467,6 +505,9 @@ class ModelRun(Base):
     )
     request_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     task_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    work_item_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    execution_spec_hash: Mapped[str | None] = mapped_column(String(64))
+    budget_reservation_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     provider: Mapped[str] = mapped_column(String(128), nullable=False)
     model_name: Mapped[str] = mapped_column(String(255), nullable=False)
     model_revision: Mapped[str | None] = mapped_column(String(255))
@@ -522,9 +563,32 @@ class Observation(Base):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
+            ["tenant_key", "source_id", "source_revision_id"],
+            [
+                "source_revisions.tenant_key",
+                "source_revisions.source_id",
+                "source_revisions.source_revision_id",
+            ],
+            ondelete="CASCADE",
+            name="fk_observations_exact_source_revision",
+        ),
+        ForeignKeyConstraint(
             ["tenant_key", "source_revision_id"],
             ["source_revisions.tenant_key", "source_revisions.source_revision_id"],
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_key", "chunk_id", "source_revision_id"],
+            ["chunks.tenant_key", "chunks.chunk_id", "chunks.source_revision_id"],
+            ondelete="CASCADE",
+            name="fk_observations_exact_chunk_revision",
+        ),
+        CheckConstraint(
+            "(lineage_status = 'legacy_unbound' AND source_id IS NULL "
+            "AND chunk_id IS NULL) OR "
+            "(lineage_status = 'bound' AND source_id IS NOT NULL "
+            "AND chunk_id IS NOT NULL)",
+            name="observation_lineage_status_consistency",
         ),
     )
 
@@ -533,7 +597,12 @@ class Observation(Base):
         PGUUID(as_uuid=True), primary_key=True, server_default=UUID_DEFAULT
     )
     task_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    source_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     source_revision_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    chunk_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    lineage_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="legacy_unbound"
+    )
     source_locator: Mapped[str] = mapped_column(String(2048), nullable=False)
     statement: Mapped[str] = mapped_column(Text, nullable=False)
     event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -572,6 +641,12 @@ class Claim(Base):
             "event_time_end IS NULL OR event_time_start IS NULL "
             "OR event_time_end >= event_time_start",
             name="claim_event_time_order",
+        ),
+        UniqueConstraint(
+            "tenant_key",
+            "task_id",
+            "claim_id",
+            name="uq_claims_tenant_task_claim",
         ),
     )
 

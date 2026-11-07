@@ -21,10 +21,18 @@ from app.audit.contracts import AuditEventDraft, AuditOutcome
 from app.audit.service import AuditService
 from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr, SHA256Hex
 from app.db.models.evidence import Claim, ClaimEvidence
-from app.db.models.research import research_work_items, research_worker_runs
+from app.db.models.research import (
+    research_work_items,
+    research_worker_execution_specs,
+    research_worker_runs,
+)
 from app.db.models.runtime import OutboxEvent, ResearchTask, TaskStageRun
 from app.tasks.contracts import TaskState
 from app.tasks.repository import TaskRepository
+from app.workers.contracts import (
+    WorkerExecutionSpec,
+    canonical_worker_execution_spec_hash,
+)
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _EXECUTABLE_STATES = frozenset({"pending", "running", "failed_retryable"})
@@ -81,6 +89,8 @@ class WorkItemClaim(ContractModel):
     payload_hash: SHA256Hex
     attempt: int = Field(ge=1)
     max_attempts: int = Field(ge=1)
+    worker_run_id: UUID | None = None
+    lease_owner: NonEmptyStr | None = None
     lease_generation: UUID | None
     lease_expires_at: AwareUTCDateTime | None
     deadline_at: AwareUTCDateTime | None
@@ -149,7 +159,15 @@ class PreparedWorkItemResult:
 
     value: object
     persist_output: DurableOutputWriter
+    expected_result_hash: str | None = None
     next_work_item_id: UUID | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.expected_result_hash is not None
+            and _SHA256.fullmatch(self.expected_result_hash) is None
+        ):
+            raise ValueError("expected_result_hash must be lowercase SHA-256 hex")
 
 
 def _hash_result(value: object) -> str:
@@ -218,60 +236,173 @@ class WorkItemRepository:
             raise ValueError("max_attempts must be positive")
         async with self._session_factory() as session, session.begin():
             task = await self._lock_task(session, tenant_key, task_id)
-            if (
-                task.cancel_requested_at is not None
-                or task.state not in _RUNNABLE_TASK_STATES
-            ):
-                raise WorkItemIdentityConflict("TASK_NOT_EXECUTABLE")
-            candidate_id = work_item_id or uuid4()
-            await session.execute(
-                pg_insert(research_work_items)
-                .values(
-                    tenant_key=tenant_key,
-                    work_item_id=candidate_id,
-                    task_id=task_id,
-                    work_item_key=work_item_key,
-                    work_kind=work_kind,
-                    state=WorkItemState.PENDING.value,
-                    payload_hash=payload_hash,
-                    attempt=1,
-                    max_attempts=max_attempts,
-                    created_at=now,
-                    updated_at=now,
-                )
-                .on_conflict_do_nothing(
-                    index_elements=[
-                        research_work_items.c.tenant_key,
-                        research_work_items.c.task_id,
-                        research_work_items.c.work_item_key,
-                    ]
-                )
-            )
-            row = await self._work_item_by_key(
+            return await self.create_once_in_session(
                 session,
+                task=task,
                 tenant_key=tenant_key,
                 task_id=task_id,
                 work_item_key=work_item_key,
-                lock=True,
+                work_kind=work_kind,
+                payload_hash=payload_hash,
+                max_attempts=max_attempts,
+                now=now,
+                dispatch=dispatch,
+                work_item_id=work_item_id,
             )
-            expected = (work_kind, payload_hash, max_attempts)
-            actual = (
-                str(row["work_kind"]),
-                str(row["payload_hash"]),
-                int(str(row["max_attempts"])),
+
+    async def create_once_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        task: ResearchTask,
+        tenant_key: str,
+        task_id: UUID,
+        work_item_key: str,
+        work_kind: str,
+        payload_hash: str,
+        max_attempts: int,
+        now: datetime,
+        dispatch: bool = True,
+        work_item_id: UUID | None = None,
+    ) -> WorkItemView:
+        """Create one WorkItem inside a caller-owned locked task transaction."""
+
+        if not tenant_key.strip() or not work_item_key.strip() or not work_kind.strip():
+            raise ValueError("work-item identity fields are required")
+        if _SHA256.fullmatch(payload_hash) is None:
+            raise ValueError("payload_hash must be lowercase SHA-256 hex")
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be positive")
+        if task.tenant_key != tenant_key or task.task_id != task_id:
+            raise WorkItemIdentityConflict("WORK_ITEM_TASK_LOCK_MISMATCH")
+        if task.cancel_requested_at is not None or task.state not in _RUNNABLE_TASK_STATES:
+            raise WorkItemIdentityConflict("TASK_NOT_EXECUTABLE")
+        candidate_id = work_item_id or uuid4()
+        await session.execute(
+            pg_insert(research_work_items)
+            .values(
+                tenant_key=tenant_key,
+                work_item_id=candidate_id,
+                task_id=task_id,
+                work_item_key=work_item_key,
+                work_kind=work_kind,
+                state=WorkItemState.PENDING.value,
+                payload_hash=payload_hash,
+                attempt=1,
+                max_attempts=max_attempts,
+                created_at=now,
+                updated_at=now,
             )
-            if actual != expected or (
-                work_item_id is not None and row["work_item_id"] != work_item_id
-            ):
-                raise WorkItemIdentityConflict("WORK_ITEM_IDEMPOTENCY_CONFLICT")
-            if dispatch:
-                await self._put_dispatch_once(session, task=task, row=row, available_at=now)
-            return _view(row)
+            .on_conflict_do_nothing(
+                index_elements=[
+                    research_work_items.c.tenant_key,
+                    research_work_items.c.task_id,
+                    research_work_items.c.work_item_key,
+                ]
+            )
+        )
+        row = await self._work_item_by_key(
+            session,
+            tenant_key=tenant_key,
+            task_id=task_id,
+            work_item_key=work_item_key,
+            lock=True,
+        )
+        expected = (work_kind, payload_hash, max_attempts)
+        actual = (
+            str(row["work_kind"]),
+            str(row["payload_hash"]),
+            int(str(row["max_attempts"])),
+        )
+        if actual != expected or (
+            work_item_id is not None and row["work_item_id"] != work_item_id
+        ):
+            raise WorkItemIdentityConflict("WORK_ITEM_IDEMPOTENCY_CONFLICT")
+        if dispatch:
+            await self._put_dispatch_once(session, task=task, row=row, available_at=now)
+        return _view(row)
+
+    async def dispatch_once_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        task: ResearchTask,
+        work_item_key: str,
+        available_at: datetime,
+    ) -> bool:
+        """Create the logical dispatch after caller-owned same-session facts."""
+
+        row = await self._work_item_by_key(
+            session,
+            tenant_key=task.tenant_key,
+            task_id=task.task_id,
+            work_item_key=work_item_key,
+            lock=True,
+        )
+        return await self._put_dispatch_once(
+            session,
+            task=task,
+            row=row,
+            available_at=available_at,
+        )
 
     async def get(self, work_item_id: UUID) -> WorkItemView:
         async with self._session_factory() as session:
             row = await self._resolve_item(session, work_item_id)
             return _view(row)
+
+    async def load_worker_execution_spec(
+        self,
+        *,
+        tenant_key: str,
+        work_item_id: UUID,
+    ) -> WorkerExecutionSpec:
+        """Load the exact immutable spec bound to one WorkItem payload hash."""
+
+        async with self._session_factory() as session:
+            row = (
+                await session.execute(
+                    select(
+                        research_work_items.c.task_id,
+                        research_work_items.c.work_kind,
+                        research_work_items.c.payload_hash,
+                        research_worker_execution_specs.c.spec_payload_json,
+                        research_worker_execution_specs.c.spec_hash,
+                    )
+                    .select_from(
+                        research_work_items.join(
+                            research_worker_execution_specs,
+                            and_(
+                                research_worker_execution_specs.c.tenant_key
+                                == research_work_items.c.tenant_key,
+                                research_worker_execution_specs.c.task_id
+                                == research_work_items.c.task_id,
+                                research_worker_execution_specs.c.work_item_id
+                                == research_work_items.c.work_item_id,
+                            ),
+                        )
+                    )
+                    .where(
+                        research_work_items.c.tenant_key == tenant_key,
+                        research_work_items.c.work_item_id == work_item_id,
+                    )
+                )
+            ).mappings().one_or_none()
+        if row is None:
+            raise WorkItemIdentityConflict("WORKER_EXECUTION_SPEC_NOT_FOUND")
+        try:
+            spec = WorkerExecutionSpec.model_validate_json(row["spec_payload_json"])
+        except (TypeError, ValueError):
+            raise WorkItemIdentityConflict("WORKER_EXECUTION_SPEC_INVALID") from None
+        if (
+            spec.task_id != row["task_id"]
+            or spec.work_item_id != work_item_id
+            or spec.work_kind != row["work_kind"]
+            or canonical_worker_execution_spec_hash(spec) != row["spec_hash"]
+            or row["payload_hash"] != row["spec_hash"]
+        ):
+            raise WorkItemIdentityConflict("WORKER_EXECUTION_SPEC_INVALID")
+        return spec
 
     async def claim(
         self,
@@ -439,10 +570,11 @@ class WorkItemRepository:
             ).mappings().one_or_none()
             if changed is None:
                 raise WorkItemLeaseLost("WORK_ITEM_CLAIM_CONFLICT")
+            worker_run_id = uuid4()
             await session.execute(
                 pg_insert(research_worker_runs).values(
                     tenant_key=changed["tenant_key"],
-                    worker_run_id=uuid4(),
+                    worker_run_id=worker_run_id,
                     task_id=changed["task_id"],
                     work_item_id=changed["work_item_id"],
                     worker_name=worker_id,
@@ -452,7 +584,12 @@ class WorkItemRepository:
                     started_at=now,
                 )
             )
-            return self._claim_result(task, changed, WorkItemClaimStatus.ACQUIRED)
+            return self._claim_result(
+                task,
+                changed,
+                WorkItemClaimStatus.ACQUIRED,
+                worker_run_id=worker_run_id,
+            )
 
     async def heartbeat(
         self,
@@ -511,9 +648,15 @@ class WorkItemRepository:
         now: datetime,
         next_work_item_id: UUID | None = None,
         persist_output: DurableOutputWriter | None = None,
+        expected_result_hash: str | None = None,
     ) -> WorkItemView:
         if _SHA256.fullmatch(result_hash) is None:
             raise ValueError("result_hash must be lowercase SHA-256 hex")
+        if (
+            expected_result_hash is not None
+            and _SHA256.fullmatch(expected_result_hash) is None
+        ):
+            raise ValueError("expected_result_hash must be lowercase SHA-256 hex")
         async with self._session_factory() as session, session.begin():
             task, row = await self._lock_task_and_item(session, claim.work_item_id)
             if row["state"] == WorkItemState.SUCCEEDED.value:
@@ -527,6 +670,11 @@ class WorkItemRepository:
                 worker_id=worker_id,
                 database_now=database_now,
             )
+            if (
+                expected_result_hash is not None
+                and expected_result_hash != result_hash
+            ):
+                raise WorkItemIdentityConflict("WORK_ITEM_RESULT_HASH_CONFLICT")
             if persist_output is not None:
                 await persist_output(session)
             changed = (
@@ -907,6 +1055,7 @@ class WorkItemRepository:
         status: WorkItemClaimStatus,
         *,
         cancel_requested: bool | None = None,
+        worker_run_id: UUID | None = None,
     ) -> WorkItemClaim:
         return WorkItemClaim(
             status=status,
@@ -918,6 +1067,12 @@ class WorkItemRepository:
             payload_hash=str(row["payload_hash"]),
             attempt=int(str(row["attempt"])),
             max_attempts=int(str(row["max_attempts"])),
+            worker_run_id=worker_run_id,
+            lease_owner=(
+                str(row["lease_owner"])
+                if row["lease_owner"] is not None
+                else None
+            ),
             lease_generation=cast(UUID | None, row["lease_generation"]),
             lease_expires_at=cast(datetime | None, row["lease_expires_at"]),
             deadline_at=task.deadline_at,
@@ -1579,6 +1734,7 @@ class WorkItemRunner:
             return terminal
         effective_persist_output = persist_output
         effective_next_work_item_id = next_work_item_id
+        effective_expected_result_hash: str | None = None
         try:
             executed = await execute(claim)
             if isinstance(executed, PreparedWorkItemResult):
@@ -1587,6 +1743,7 @@ class WorkItemRunner:
                 result_value = executed.value
                 effective_persist_output = executed.persist_output
                 effective_next_work_item_id = executed.next_work_item_id
+                effective_expected_result_hash = executed.expected_result_hash
             else:
                 result_value = executed
             result_hash = _hash_result(result_value)
@@ -1631,6 +1788,7 @@ class WorkItemRunner:
             now=completed_at,
             next_work_item_id=effective_next_work_item_id,
             persist_output=effective_persist_output,
+            expected_result_hash=effective_expected_result_hash,
         )
         return WorkItemRunResult(
             outcome=WorkItemRunOutcome.EXECUTED,

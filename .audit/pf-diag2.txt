@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "<string>", line 7, in <module>
+  File "/Users/lute/project/inverse_engineer/app/operations/preflight_supervisor.py", line 1027, in collect
+    raise primary_error
+  File "/Users/lute/project/inverse_engineer/app/operations/preflight_supervisor.py", line 967, in collect
+    report = self._run_protocol(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/lute/project/inverse_engineer/app/operations/preflight_supervisor.py", line 1051, in _run_protocol
+    frame = self._receive_frame(
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/lute/project/inverse_engineer/app/operations/preflight_supervisor.py", line 1138, in _receive_frame
+    header = self._recv_exact(
+             ^^^^^^^^^^^^^^^^^
+  File "/Users/lute/project/inverse_engineer/app/operations/preflight_supervisor.py", line 1190, in _recv_exact
+    raise PreflightSupervisorError("worker control socket closed early")
+app.operations.preflight_supervisor.PreflightSupervisorError: worker control socket closed early

@@ -51,6 +51,22 @@ class ConnectorKind(StrEnum):
     REDDIT = "reddit"
 
 
+class SourceFailureCode(StrEnum):
+    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
+    FORBIDDEN = "FORBIDDEN"
+    EMPTY = "EMPTY"
+    NETWORK = "NETWORK"
+
+
+class SourceFailure(ContractModel):
+    source_id: UUID
+    source_locator: NonEmptyStr
+    connector_name: ConnectorKind
+    code: SourceFailureCode
+    detail: NonEmptyStr
+    failed_at: AwareUTCDateTime | None = None
+
+
 class StopCondition(StrEnum):
     EVIDENCE_SUFFICIENT = "evidence_sufficient"
     BUDGET_EXHAUSTED = "budget_exhausted"

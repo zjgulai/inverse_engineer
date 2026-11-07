@@ -1,7 +1,7 @@
 # Reverse Engineering & Skill Factory 设计规格
 
 **日期：** 2026-08-09  
-**状态：** 用户已批准，等待用户审阅书面规格  
+**状态：** 用户已审阅批准，进入分阶段实施计划
 **项目定位：** 通用 Reverse Engineering & Skill Factory，GTM 是第一个 Domain Pack  
 **首个输出适配器：** Codex `SKILL.md`  
 **适用仓库：** `inverse_engineer`
@@ -466,6 +466,19 @@ INTAKE
 - `NOT_EVALUATED`
 
 零样本、零分母、缺少必要环境或未运行真实 pipeline 必须是 `NOT_EVALUATED`，不得 PASS。
+
+G2 Recall 的 release 决策只接受两个 authoritative aggregate：
+
+- `eligible_question_count = Q`
+- `recall_sum = Σᵢ(matched_relevantᵢ / relevantᵢ)`
+
+`relevantᵢ` 必须来自每个 eligible、typed、hash-bound 的原始观测且至少为 1；
+`matched_relevantᵢ` 只能由该题 gold relevant chunks 与 top-10 observed chunks 的交集一次性派生。
+`relevant_chunks` 与 `retrieved_relevant` 是可从原始 Evidence 重算的 micro diagnostics，
+不得作为 `GateMeasurements` 的 release-decision 输入，也不得由 legacy result 或外部 aggregate 注入。
+`Q` 或 `recall_sum` 缺失、以及 `Q = 0` 时 G2 为 `NOT_EVALUATED`；`Q > 0`
+且 `recall_sum = 0` 是已评估的 `FAIL`；合同必须拒绝负数、非有限值和
+`recall_sum > Q`。G2 仅以 `recall_sum / Q >= 0.85` 判定 PASS。
 
 ### 14.2 不可抵偿硬门
 

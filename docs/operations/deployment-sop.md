@@ -5,9 +5,12 @@ description: GTM Research Agent 部署配置 SOP。包含所有环境变量清�
 
 # GTM Research Agent 部署配置 SOP
 
-**版本：** 2026-08-06  
+**版本：** 2026-08-10
 **适用环境：** 飞书公有云（open.feishu.cn）+ 云主机 + WebSocket 模式  
-**当前阶段门禁：** 飞书 Channel 接入（KQ-D1/KQ-D2/DR-D2 仍为 deferred，知识库与模型功能暂不启用）
+**当前证据状态：** CI、Deployment、Live 均为 `NOT_EVALUATED`。本文件是未来部署
+模板，不是已部署声明，也不授权启动服务或连接真实 Feishu。KQ-D1/KQ-D2/DR-D2
+仍为 deferred；执行顺序与证据语义以
+[`development-verification.md`](development-verification.md) 为准。
 
 ---
 
@@ -24,9 +27,9 @@ description: GTM Research Agent 部署配置 SOP。包含所有环境变量清�
 | `FEISHU_TENANT_KEY` | 企业唯一标识 | 见下方「获取方式」 | `xxxxxxxxxxxxxx` |
 | `FEISHU_VERIFICATION_TOKEN` | 事件验证 Token | 飞书开放平台 → 事件订阅 → 事件订阅安全设置 | `xxxxxxxxxxxxxxxx` |
 
-**FEISHU_TENANT_KEY 获取方式（二选一）：**
-- 方法 A：先用占位符（如 `placeholder`）启动服务，WebSocket 连上后从日志里找 `tenant_key=` 字段，再更新 `.env` 重启。
-- 方法 B：调用 `GET https://open.feishu.cn/open-apis/auth/v3/app_tenant_token` 后查看企业侧 token 响应里的 `tenant_key`。
+`FEISHU_TENANT_KEY` 必须由获批的企业管理员通过安全渠道交付并绑定明确 tenant
+Owner。不得为了发现该值先用占位符启动 WebSocket，也不得在当前 M0 阶段调用
+Feishu API。真实连接只能在独立 Live gate 获批后执行。
 
 > **注意：** `APP_ENV=production` 时系统强制 `FEISHU_SECURITY_MODE=strict`，否则服务拒绝启动。生产部署时不得使用 `audit` 或 `compat`。
 
@@ -37,8 +40,13 @@ description: GTM Research Agent 部署配置 SOP。包含所有环境变量清�
 | 参数名 | 说明 | 格式 | 示例 |
 |--------|------|------|------|
 | `DATABASE_URL` | 主库连接串 | `postgresql+asyncpg://user:pass@host:port/dbname` | `postgresql+asyncpg://gtm_agent:PASS@127.0.0.1:55432/gtm_agent` |
-| `MIGRATION_DATABASE_URL` | 迁移用连接串（需有建表权限） | 同上 | 同上或单独 migrator 账号 |
+| `MIGRATION_DATABASE_URL` | 应用配置中的迁移连接引用 | 同上 | 由 Secret Manager 注入，不在输出中展示 |
 | `TEST_DATABASE_URL` | 测试库连接串（库名必须以 `_test` 结尾） | 同上 | `...@127.0.0.1:55433/gtm_agent_test` |
+| `ALEMBIC_DATABASE_URL` | Alembic 进程实际读取的连接串；必须是独立 non-superuser LOGIN migrator | 同上 | 只在获批迁移进程运行时由 Secret Manager 注入 |
+
+> **迁移凭据边界：** `migrations/env.py` 只读取 `ALEMBIC_DATABASE_URL`。不得把该
+> 值写入命令、文档、artifact、日志或 Acceptance；也不得用本地 owner 的
+> `SET ROLE` 结果替代 production migrator identity。
 
 **数据库初始化命令（运维执行）：**
 ```sql
@@ -84,7 +92,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 **生成 pepper 值：**
 ```bash
-python3 -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+rtk .venv/bin/python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"
 # 输出示例：xK3mP9qR2vZzY8oN1wA5bC7dE6fG0hI4jLtMuNsSvQ=
 ```
 
@@ -185,6 +193,7 @@ APP_ENV=production
 DATABASE_URL=postgresql+asyncpg://gtm_agent:<填写DB密码>@<填写DB主机>:5432/gtm_agent
 MIGRATION_DATABASE_URL=postgresql+asyncpg://gtm_agent_migrator:<填写迁移密码>@<填写DB主机>:5432/gtm_agent
 TEST_DATABASE_URL=postgresql+asyncpg://gtm_agent_test:<填写测试密码>@<填写DB主机>:5433/gtm_agent_test
+# ALEMBIC_DATABASE_URL 不持久化在本模板；仅由 Secret Manager 注入迁移进程
 
 # ── Redis ─────────────────────────────────────────────────────────
 REDIS_URL=redis://<填写Redis主机>:6379/0
@@ -262,7 +271,7 @@ CELERY_RECOVERY_INTERVAL_SECONDS=5
 
 ### 3.1 应用功能
 
-- [x] 机器人能力 → **开启**
+- [ ] 机器人能力 → **待 Live gate 批准后开启并保存平台回执**
 
 ### 3.2 权限申请
 
@@ -302,35 +311,37 @@ CELERY_RECOVERY_INTERVAL_SECONDS=5
 
 ## 四、部署前置条件检查
 
-运维移交配置后，开发团队执行以下检查：
+1. 从仓库根目录执行
+   [`development-verification.md`](development-verification.md) 的 Local matrix，
+   保存 fresh exit、Git SHA 与必要的 ignored artifact；不得记录固定测试总数。
+2. 执行该 matrix 的 `integration.preflight`。只有 fresh JSON 的
+   `integration_status=ready` 才能继续 Integration/E2E 与数据库步骤。
+   `MISCONFIGURED` 或 `UNAVAILABLE` 是准确的环境结论，不等于实现失败；此时
+   Deployment 继续为 `NOT_EVALUATED`。
+3. 冻结待部署 build/config identity，取得 CI receipt、部署审批、rollback Owner、
+   worker drain 与 production quiescence authority。缺一项即停止。
+4. 只有在获批部署窗口内，才可由 Secret Manager 向独立 non-superuser LOGIN
+   migrator 注入 `ALEMBIC_DATABASE_URL`，并执行以下现场命令。任何 stdout/stderr
+   不得包含连接串或凭据：
 
 ```bash
-# 1. 验证 .env 配置是否能通过 Settings 校验
-rtk .venv/bin/python -c "from app.config import Settings; s = Settings(); print('Settings OK, feishu_enabled:', s.feishu_channel_enabled)"
-
-# 2. 启动基础设施
-rtk docker compose up -d
-rtk docker compose ps  # 确认 3/3 healthy
-
-# 3. 执行数据库迁移（Migration head: 0015_runtime_integrity_replay）
+rtk .venv/bin/python -m alembic current
 rtk .venv/bin/python -m alembic upgrade head
-rtk .venv/bin/python -m alembic check  # 必须输出 "No new upgrade operations detected"
-
-# 4. 运行全量测试（需 test DB 存在）
-rtk .venv/bin/python -m pytest -q
-# 期望：694 passed, 0 failed
-
-# 5. 运行质量门
-rtk .venv/bin/python -m scripts.run_quality_gates \
-  --dataset tests/golden/knowledge_qa --mode offline
-# 期望：exit 0，overall_pass: true
+rtk .venv/bin/python -m alembic check
 ```
+
+`alembic heads` 的 fresh code head 与目标数据库的 fresh `alembic current` 必须在
+部署回执中分别记录；不能硬编码旧 head，也不能用本地 owner 身份冒充生产
+migrator。历史 frozen quality JSON 只能作为 synthetic fixture 诊断，不能作为
+当前部署绿色证明。所有 quality/preflight 持久输出都只能写到 Git 已忽略的
+`artifacts/`。
 
 ---
 
 ## 五、启动命令
 
-全部检查通过后，按顺序启动：
+以下命令仅供未来已批准的 Deployment window 使用。当前 M0 阶段禁止执行；只有
+CI、Deployment approval、迁移、rollback 与进程监管证据齐全后才能按顺序启动：
 
 ```bash
 # 进程 1 — FastAPI + Feishu WebSocket（前台或用 systemd/supervisor 管理）
@@ -351,14 +362,17 @@ rtk .venv/bin/python -m celery -A app.tasks.celery_app beat \
 
 ## 六、上线验证清单
 
-| 检查项 | 预期结果 | 负责人 |
-|--------|---------|--------|
-| `GET /healthz` 返回 200 | `{"status":"ok"}` | 运维 |
-| Feishu WebSocket 连通 | 日志出现 `Connected to Feishu WebSocket` | 开发 |
-| 机器人收到单聊消息 | 日志出现 `inbound event kind=message tenant=xxx` | 开发 |
-| 日志中不含 AppSecret / Token 明文 | grep 检查无命中 | 开发 |
-| Alembic head 与代码一致 | `alembic check` 无漂移 | 运维 |
-| MinIO Bucket 存在且私有 | `mc ls local/gtm-agent-reports` | 运维 |
+下表全部初始为 `NOT_EVALUATED`；只有对应 Owner 保存 fresh、不可变回执后才能
+逐项裁决。Deployment 通过也不会自动升级 Live。
+
+| 证据类别 | 检查项 | 成功语义 | 负责人 | 当前状态 |
+|--------|---------|---------|--------|--------|
+| CI | immutable checkout 上执行批准的 matrix | CI receipt 绑定 SHA、runner image、exact commands、exit 与 artifacts | CI Owner | `NOT_EVALUATED` |
+| Deployment | build/config 与 migrator identity、迁移、health、rollback | 部署系统保存不可变回执，且无 Secret 泄漏 | 运维 / DB Owner | `NOT_EVALUATED` |
+| Live | Feishu transport/scopes、真实消息、模型/connector（若分别批准） | 只接受明确 tenant、principal、scope、时间窗和人工 Owner 的现场证据 | 安全 / 数据 / 产品 Owner | `NOT_EVALUATED` |
+
+真实 Feishu `connect()`、WebSocket 或 API 调用必须等待独立 Live 批准；不得把日志
+字符串、mock、配置存在或 Deployment health 当作 Live 证据。
 
 ---
 
@@ -371,7 +385,9 @@ rtk .venv/bin/python -m celery -A app.tasks.celery_app beat \
 | 公开社媒连接器（YouTube/Instagram 等）| DR-D2 | 各平台企业 API 资质与商业使用授权 |
 | Shadow / Pilot 试点 | RP-D2 / RP-D3 | 试点用户名单、人工评审人、预算上限 |
 
-以上功能在对应门禁通过前，系统代码已准备就绪，只需更新 `.env` 对应开关即可启用，无需重新部署。
+以上功能在对应门禁前均为 deferred 或 `NOT_EVALUATED`。启用任何一项都需要新的
+配置审查、权限/Owner 批准、验证矩阵证据和部署回执；不得假设只切换 `.env` 就已
+安全可用，也不得从代码存在推断生产就绪。
 
 ---
 

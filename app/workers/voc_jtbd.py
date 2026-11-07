@@ -1,202 +1,115 @@
-"""VOC/JTBD Worker — pain points, scenarios, need language, and classification coverage."""
+"""VOC/JTBD domain policy for exact-Evidence structured execution."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from typing import Annotated, Any, Literal, Self, cast
+from uuid import UUID
 
-from app.evidence.contracts import (
-    ClaimType,
-    ConfidenceLevel,
-    Observation,
-)
-from app.workers.base import BaseWorker
+from pydantic import Field, model_validator
+
+from app.core.types import ContractModel, NonEmptyStr
+from app.evidence.contracts import ConfidenceLevel
+from app.workers.base import BaseWorker, WorkerDraftError, pseudonymize_pii_payload
 from app.workers.contracts import (
-    Contradiction,
-    EvidenceGap,
-    MetricOperation,
-    MetricRequest,
-    ProposedClaim,
-    WorkerInput,
+    WorkerDraftClaim,
     WorkerRunContext,
+    WorkerStructuredDraft,
 )
+
+
+class VocSignalSemantics(ContractModel):
+    kind: Literal["pain_point", "scenario", "need_language", "classification"]
+    source_count: int = Field(ge=1)
+
+
+class VocMetricSemantics(ContractModel):
+    kind: Literal["metric"]
+    metric_label: NonEmptyStr
+    availability: Literal["available", "unavailable"]
+    gap_ordinal: int | None = Field(default=None, ge=0, le=999)
+
+    @model_validator(mode="after")
+    def _validate_availability(self) -> Self:
+        if (self.availability == "unavailable") is not (
+            self.gap_ordinal is not None
+        ):
+            raise ValueError("unavailable VOC metric requires one exact gap ordinal")
+        return self
+
+
+VocJtbdClaimSemantics = Annotated[
+    VocSignalSemantics | VocMetricSemantics,
+    Field(discriminator="kind"),
+]
+
+
+class VocJtbdDraftClaim(WorkerDraftClaim):
+    semantics: VocJtbdClaimSemantics
+
+
+class VocJtbdDraft(WorkerStructuredDraft):
+    proposed_claims: tuple[VocJtbdDraftClaim, ...] = ()
+    voc_signal_kind: Literal[
+        "pain_point",
+        "scenario",
+        "need_language",
+        "classification",
+        "metric",
+    ]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _pseudonymize_direct_identifiers(cls, value: Any) -> Any:
+        return pseudonymize_pii_payload(value)
 
 
 class VocJtbdWorker(BaseWorker):
-    """Extracts pain points, scenarios, need language, and classification coverage."""
+    draft_type = VocJtbdDraft
+    requires_claim_or_explicit_gap = True
 
     @property
     def worker_name(self) -> str:
         return "voc_jtbd"
 
-    async def _execute_impl(
-        self,
-        input: WorkerInput,
+    @staticmethod
+    def _validate_domain_draft(
+        draft: WorkerStructuredDraft,
         context: WorkerRunContext,
-    ) -> tuple[
-        list[Observation],
-        list[MetricRequest],
-        list[ProposedClaim],
-        list[EvidenceGap],
-        list[Contradiction],
-        str,
-    ]:
-        observations: list[Observation] = []
-        metric_requests: list[MetricRequest] = []
-        proposed_claims: list[ProposedClaim] = []
-        gaps: list[EvidenceGap] = []
-        contradictions: list[Contradiction] = []
-
-        sample_size = 364
-        classified_count = 193
-        classification_labels: dict[str, int] = {
-            "usability_pain": 87,
-            "missing_feature": 72,
-            "pricing_concern": 45,
-            "onboarding_friction": 38,
-            "support_quality": 22,
-            "performance_issue": 19,
-            "integration_gap": 14,
-        }
-
-        total_raw = sample_size
-        total_classified = classified_count
-        coverage = total_classified / total_raw if total_raw > 0 else 0.0
-
-        obs_statement = (
-            f"VOC analysis: {total_raw} unique comments collected, "
-            f"{total_classified} classified ({coverage:.2%} coverage). "
-            f"Coverage = classified/total = {total_classified}/{total_raw}. "
-            f"Multi-label sum = {sum(classification_labels.values())} "
-            f"(may exceed sample count; multi-label totals can never be "
-            f"the denominator). A single anecdote cannot produce above-LOW "
-            f"confidence."
-        )
-
-        observations.append(
-            self._make_voc_observation(
-                input.task_id, input.subquestion_id, obs_statement,
-                input.allowed_source_ids, context,
+        prior_claim_ids: set[UUID],
+    ) -> None:
+        del context, prior_claim_ids
+        typed = cast(VocJtbdDraft, draft)
+        if any(
+            claim.semantics.kind != typed.voc_signal_kind
+            for claim in typed.proposed_claims
+        ):
+            raise WorkerDraftError(
+                "VOC Claim semantics must match the bounded VOC operation"
             )
-        )
-
-        metric_requests.extend([
-            MetricRequest(
-                metric_request_id=uuid4(),
-                task_id=input.task_id,
-                subquestion_id=input.subquestion_id,
-                operation=MetricOperation.COUNT,
-                label="voc_total_comments",
-                unit="comments",
-                grain=context.market_locale,
-                window=f"{context.time_start.date()}/{context.time_end.date()}",
-                timezone=context.market_timezone,
-                entity_ids=(),
-                source_ids=input.allowed_source_ids,
-                claim_id=None,
-            ),
-            MetricRequest(
-                metric_request_id=uuid4(),
-                task_id=input.task_id,
-                subquestion_id=input.subquestion_id,
-                operation=MetricOperation.COUNT_DISTINCT,
-                label="voc_classified_comments",
-                unit="comments",
-                grain=context.market_locale,
-                window=f"{context.time_start.date()}/{context.time_end.date()}",
-                timezone=context.market_timezone,
-                entity_ids=(),
-                source_ids=input.allowed_source_ids,
-                claim_id=None,
-            ),
-        ])
-
-        top_pain = max(classification_labels.items(), key=lambda kv: kv[1])
-        proposed_claims.append(
-            ProposedClaim(
-                claim_type=ClaimType.INFERENCE,
-                statement=(
-                    f"Top VOC pain point: '{top_pain[0]}' with "
-                    f"{top_pain[1]} classified mentions out of {total_raw} total "
-                    f"({top_pain[1]/total_raw:.2%})"
-                ),
-                subject_entity_ids=[],
-                metric_request_id=None,
-                event_time_start=context.time_start,
-                event_time_end=context.time_end,
-                confidence_level=ConfidenceLevel.MEDIUM,
-                source_ids=list(input.allowed_source_ids),
-                window=f"{context.time_start.date()}/{context.time_end.date()}",
-                grain=context.market_locale,
-                timezone=context.market_timezone,
-                worker_note=(
-                    f"coverage={total_classified}/{total_raw}={coverage:.4f}; "
-                    f"multi-label_sum={sum(classification_labels.values())} "
-                    f"(not a denominator)"
-                ),
-            )
-        )
-
-        if coverage < 0.6:
-            classified_diff = total_raw - total_classified
-            gaps.append(
-                EvidenceGap(
-                    gap_id=uuid4(),
-                    task_id=input.task_id,
-                    subquestion_id=input.subquestion_id,
-                    description=(
-                        f"VOC classification coverage ({coverage:.1%}) below "
-                        f"60% threshold; {classified_diff} comments unclassified"
-                    ),
-                    caused_by="LOW_COVERAGE",
+        for claim in typed.proposed_claims:
+            semantics = claim.semantics
+            if semantics.kind != "metric" or semantics.availability != "unavailable":
+                continue
+            assert semantics.gap_ordinal is not None
+            if semantics.gap_ordinal >= len(typed.missing_evidence):
+                raise WorkerDraftError(
+                    "unavailable VOC metric requires its exact EvidenceGap ordinal"
                 )
-            )
 
-        stop_reason = "evidence_sufficient" if proposed_claims else "no_data"
-        return observations, metric_requests, proposed_claims, gaps, contradictions, stop_reason
-
+    @staticmethod
     def assert_coverage_rule(
-        self, classified: int, total: int, misused_denominator: object = None
+        classified: int,
+        total: int,
+        misused_denominator: object = None,
     ) -> float:
         if total <= 0:
             raise ValueError("total must be positive")
         if misused_denominator is not None:
-            raise ValueError(
-                "coverage denominator must be total, never a multi-label sum"
-            )
+            raise ValueError("coverage denominator must be total, never a multi-label sum")
         return classified / total
 
-    def assert_single_anecdote_confidence(
-        self, source_count: int
-    ) -> ConfidenceLevel:
+    @staticmethod
+    def assert_single_anecdote_confidence(source_count: int) -> ConfidenceLevel:
         if source_count <= 1:
             return ConfidenceLevel.LOW
         return ConfidenceLevel.MEDIUM
-
-    def _make_voc_observation(
-        self,
-        task_id: UUID,
-        subquestion_id: UUID,
-        statement: str,
-        source_ids: tuple[UUID, ...],
-        context: WorkerRunContext,
-    ) -> Observation:
-        pseudonymized = self._pseudonymize(statement)
-        pii_matches = self._scan_for_pii(statement)
-        if pii_matches:
-            raise ValueError(
-                f"raw PII identifiers found in VOC output: {pii_matches}"
-            )
-
-        return Observation(
-            observation_id=uuid4(),
-            tenant_key="voc-jtbd",
-            task_id=task_id,
-            source_revision_id=source_ids[0] if source_ids else UUID(
-                "00000000-0000-0000-0000-000000000000"
-            ),
-            source_locator=f"voc-jtbd://{uuid4().hex[:12]}",
-            statement=pseudonymized,
-            event_time=context.time_start,
-            captured_at=datetime.now(UTC),
-        )

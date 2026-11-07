@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from celery import Celery
 from sqlalchemy import exists, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit.service import AuditService
 from app.channel.cards.completion import CompletionView, build_completion_card
@@ -28,6 +29,9 @@ from app.db.models import (
     source_lineage,
 )
 from app.db.session import create_isolated_database_engine, create_session_factory
+from app.evidence.ledger import EvidenceLedger, WorkerOutputLedgerEntry
+from app.models.gateway import ModelGateway, TypedModelOutputReplay
+from app.research.orchestrator import OrchestratorError, PostgresResearchOrchestrator
 from app.tasks.celery_app import (
     create_celery_app,
     register_maintenance_task,
@@ -40,6 +44,7 @@ from app.tasks.celery_tasks import (
     PostgresWorkItemTaskExecutor,
     StageExecutorRegistry,
     WorkItemExecutorRegistry,
+    WorkKindExecutor,
     full_jitter_retry_delay,
     postgres_stage_runtime_scope,
     postgres_work_item_runner_scope,
@@ -48,8 +53,161 @@ from app.tasks.contracts import TaskStage, TaskStageView, TaskState
 from app.tasks.outbox import CeleryBrokerPublisher, OutboxDispatcher, OutboxReconciler
 from app.tasks.recovery import WorkItemRecovery
 from app.tasks.repository import TaskRepository
-from app.tasks.work_items import WorkItemRepository
+from app.tasks.work_items import (
+    DurableOutputWriter,
+    PreparedWorkItemResult,
+    WorkItemClaim,
+    WorkItemRepository,
+)
 from app.telemetry import TraceHeaders
+from app.workers.base import BaseWorker
+from app.workers.channel_radar import ChannelRadarWorker
+from app.workers.competitor_research import CompetitorResearchWorker
+from app.workers.content_analysis import ContentAnalysisWorker
+from app.workers.contracts import WorkerRunContext
+from app.workers.dependencies import (
+    DatabaseVerifiedMembershipClaimReader,
+    DatabaseWorkerEvidenceReader,
+)
+from app.workers.opportunity_scoring import OpportunityScoringWorker
+from app.workers.red_team import RedTeamWorker
+from app.workers.voc_jtbd import VocJtbdWorker
+
+_M1A_WORKER_TYPES: dict[str, type[BaseWorker]] = {
+    "channel_radar": ChannelRadarWorker,
+    "voc_jtbd": VocJtbdWorker,
+    "competitor_research": CompetitorResearchWorker,
+    "content_analysis": ContentAnalysisWorker,
+    "opportunity_scoring": OpportunityScoringWorker,
+    "red_team": RedTeamWorker,
+}
+
+
+@dataclass(frozen=True)
+class _DurableWorkerOutputWriter(DurableOutputWriter):
+    persist: Callable[[AsyncSession], Awaitable[None]]
+
+    async def __call__(self, session: AsyncSession) -> None:
+        await self.persist(session)
+
+
+def build_m1a_work_item_registry(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    model_gateway: ModelGateway,
+    typed_output_replay: TypedModelOutputReplay,
+    ledger: EvidenceLedger,
+    adjudication_executor: WorkKindExecutor,
+) -> WorkItemExecutorRegistry:
+    """Build the closed per-delivery M1-A registry without provider I/O."""
+
+    if any(
+        dependency is None
+        for dependency in (
+            session_factory,
+            model_gateway,
+            typed_output_replay,
+            ledger,
+            adjudication_executor,
+        )
+    ):
+        raise ValueError("M1A_WORKER_COMPOSITION_INCOMPLETE")
+    expected_worker_kinds = {
+        "channel_radar",
+        "voc_jtbd",
+        "competitor_research",
+        "content_analysis",
+        "opportunity_scoring",
+        "red_team",
+    }
+    if set(_M1A_WORKER_TYPES) != expected_worker_kinds:
+        raise RuntimeError("M1A_WORKER_REGISTRY_INCOMPLETE")
+
+    evidence_reader = DatabaseWorkerEvidenceReader(session_factory)
+    prior_claim_reader = DatabaseVerifiedMembershipClaimReader(session_factory)
+    workers = {
+        work_kind: worker_type(
+            evidence_reader=evidence_reader,
+            model_gateway=model_gateway,
+            typed_output_replay=typed_output_replay,
+            prior_claim_reader=prior_claim_reader,
+        )
+        for work_kind, worker_type in _M1A_WORKER_TYPES.items()
+    }
+    if {
+        worker.worker_name for worker in workers.values()
+    } != expected_worker_kinds:
+        raise RuntimeError("M1A_WORKER_REGISTRY_INCOMPLETE")
+
+    executors: dict[str, WorkKindExecutor] = {}
+    for work_kind, worker in workers.items():
+
+        async def execute_worker(
+            claim: WorkItemClaim,
+            _trace_headers: TraceHeaders,
+            *,
+            bound_work_kind: str = work_kind,
+            bound_worker: BaseWorker = worker,
+        ) -> PreparedWorkItemResult:
+            try:
+                spec = await PostgresResearchOrchestrator(
+                    session_factory,
+                    tenant_key=claim.tenant_key,
+                ).load_worker_delivery_spec(claim)
+            except OrchestratorError:
+                raise RuntimeError("WORKER_DELIVERY_AUTHORITY_INVALID") from None
+            if spec.work_kind != bound_work_kind or bound_worker.worker_name != bound_work_kind:
+                raise RuntimeError("WORKER_DELIVERY_AUTHORITY_INVALID")
+            if (
+                claim.worker_run_id is None
+                or claim.lease_owner is None
+                or claim.lease_generation is None
+            ):
+                raise RuntimeError("WORKER_DELIVERY_AUTHORITY_INVALID")
+            seed = spec.context_seed
+            context = WorkerRunContext(
+                tenant_key=claim.tenant_key,
+                worker_run_id=claim.worker_run_id,
+                execution_spec_hash=claim.payload_hash,
+                market_country=seed.market_country,
+                market_locale=seed.market_locale,
+                market_currency=seed.market_currency,
+                market_timezone=seed.market_timezone,
+                time_start=seed.time_start,
+                time_end=seed.time_end,
+                allowed_connectors=seed.allowed_connectors,
+                evidence_bundle_version=seed.evidence_bundle_version,
+                deadline=seed.deadline,
+                prior_claim_ids=seed.prior_claim_ids,
+                high_impact_claim_ids=seed.high_impact_claim_ids,
+            )
+            output = await bound_worker.execute(spec.worker_input, context)
+            prepared = ledger.prepare_runtime_write(
+                WorkerOutputLedgerEntry(
+                    tenant_key=claim.tenant_key,
+                    task_id=claim.task_id,
+                    worker_run_id=claim.worker_run_id,
+                    evidence_bundle_version=seed.evidence_bundle_version,
+                    output=output,
+                    allowed_source_ids=frozenset(
+                        spec.worker_input.allowed_source_ids
+                    ),
+                ),
+                work_item_id=claim.work_item_id,
+                attempt=claim.attempt,
+                lease_owner=claim.lease_owner,
+                worker_name=bound_work_kind,
+                lease_generation=claim.lease_generation,
+            )
+            return PreparedWorkItemResult(
+                value=prepared.canonical_result,
+                persist_output=_DurableWorkerOutputWriter(prepared.persist),
+                expected_result_hash=prepared.payload_hash,
+            )
+
+        executors[work_kind] = execute_worker
+    executors["adjudication"] = adjudication_executor
+    return WorkItemExecutorRegistry(executors)
 
 
 class Task3MaintenanceExecutor:

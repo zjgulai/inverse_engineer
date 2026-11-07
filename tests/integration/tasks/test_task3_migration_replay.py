@@ -25,6 +25,16 @@ from tests.integration.database_utils import temporary_test_database_url
 LOCAL_TEST_DATABASE_URL = (
     "postgresql+asyncpg://gtm_agent_test:local_only_gtm_agent_test@127.0.0.1:55433/gtm_agent_test"
 )
+
+
+def _current_migration_head() -> str:
+    current_head = ScriptDirectory.from_config(
+        Config("alembic.ini")
+    ).get_current_head()
+    assert current_head is not None
+    return current_head
+
+
 WEAK_WORK_ITEM_TRANSITION_SQL = """
 CREATE OR REPLACE FUNCTION enforce_research_work_item_transition()
 RETURNS trigger
@@ -2591,7 +2601,7 @@ def test_0015_restores_missing_logical_dispatch_index_after_duplicate_preflight(
             revision, unique, predicate, definition = asyncio.run(
                 _logical_dispatch_index_state(database_url)
             )
-            assert revision == "0015_runtime_integrity_replay"
+            assert revision == _current_migration_head()
             assert unique is True
             assert predicate is not None
             assert "task.stage.dispatch" in predicate
@@ -2752,7 +2762,7 @@ def test_0015_defers_work_item_worker_pair_consistency_until_commit() -> None:
                     )
                 )
                 assert asyncio.run(_pair_state(database_url, work_item_id)) == (
-                    "0015_runtime_integrity_replay",
+                    _current_migration_head(),
                     "running",
                     "running",
                 )
@@ -2784,7 +2794,7 @@ def test_0015_defers_work_item_worker_pair_consistency_until_commit() -> None:
                     )
                 )
                 assert asyncio.run(_pair_state(database_url, work_item_id)) == (
-                    "0015_runtime_integrity_replay",
+                    _current_migration_head(),
                     work_state,
                     worker_status,
                 )
@@ -2881,7 +2891,7 @@ def test_0015_preflight_rejects_running_worker_from_prior_attempt() -> None:
             asyncio.run(_repair_prior_running_worker(database_url, work_item_id))
             command.upgrade(config, "head")
             assert asyncio.run(_work_worker_attempt_state(database_url, work_item_id)) == (
-                "0015_runtime_integrity_replay",
+                _current_migration_head(),
                 "running",
                 2,
                 ((1, "failed"), (2, "running")),
@@ -2928,7 +2938,7 @@ def test_0015_rejects_attempt_advance_while_prior_worker_is_running() -> None:
                     )
                 )
             assert asyncio.run(_work_worker_attempt_state(database_url, work_item_id)) == (
-                "0015_runtime_integrity_replay",
+                _current_migration_head(),
                 "running",
                 1,
                 ((1, "running"),),
@@ -2967,7 +2977,7 @@ def test_0015_allows_repository_reclaim_after_expired_worker_is_closed() -> None
             )
             assert (status, attempt) == (WorkItemClaimStatus.ACQUIRED, 2)
             assert asyncio.run(_work_worker_attempt_state(database_url, work_item_id)) == (
-                "0015_runtime_integrity_replay",
+                _current_migration_head(),
                 "running",
                 2,
                 ((1, "failed"), (2, "running")),

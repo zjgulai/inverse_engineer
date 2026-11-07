@@ -1,8 +1,10 @@
+import hashlib
+import json
 from decimal import Decimal
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, JsonValue, SecretStr, model_validator
 
 from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr, SHA256Hex
 
@@ -20,10 +22,61 @@ class ModelRequest(ContractModel):
     task_id: UUID
     model_name: NonEmptyStr
     prompt_template_version: NonEmptyStr
+    output_schema_version: NonEmptyStr | None = None
+    input_hash: SHA256Hex | None = None
     prompt: SecretStr
     input_source_ids: tuple[UUID, ...]
     credential_id: UUID | None
     budget: ModelBudget
+
+    @model_validator(mode="after")
+    def validate_typed_output_binding(self) -> Self:
+        if (self.output_schema_version is None) is not (self.input_hash is None):
+            raise ValueError(
+                "typed output schema version and canonical input hash are required together"
+            )
+        return self
+
+
+class TypedModelOutputRecord(ContractModel):
+    output_schema_name: NonEmptyStr
+    output_schema_version: NonEmptyStr
+    output_payload: dict[str, JsonValue]
+    output_hash: SHA256Hex
+
+    @model_validator(mode="after")
+    def validate_canonical_hash(self) -> Self:
+        if self.output_hash != _canonical_payload_hash(self.output_payload):
+            raise ValueError("typed model output hash is not canonical")
+        return self
+
+
+def _canonical_payload_json(payload: dict[str, JsonValue]) -> str:
+    return json.dumps(
+        payload,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _canonical_payload_hash(payload: dict[str, JsonValue]) -> str:
+    return hashlib.sha256(_canonical_payload_json(payload).encode("utf-8")).hexdigest()
+
+
+def canonical_typed_model_output(
+    output: ContractModel,
+    *,
+    schema_version: str,
+) -> TypedModelOutputRecord:
+    payload = output.model_dump(mode="json")
+    return TypedModelOutputRecord(
+        output_schema_name=type(output).__name__,
+        output_schema_version=schema_version,
+        output_payload=payload,
+        output_hash=_canonical_payload_hash(payload),
+    )
 
 
 class ModelRunRecord(ContractModel):

@@ -82,9 +82,13 @@
         <p>Published claim count: {{ executive_claims|length }}</p>
         <ul>
           {% for claim in executive_claims %}
-            <li class="claim-item">
+            {% set publication_label = publication_labels.get(claim.claim.claim_id) %}
+            <li class="claim-item{% if publication_label %} {{ publication_label.css_class }}{% endif %}">
               <strong>{{ loop.index }}.</strong>
               {{ claim.claim.statement }}
+              {% if publication_label %}
+                <span class="publication-label">{{ publication_label.text }}</span>
+              {% endif %}
               <span class="muted">(id: {{ claim.claim.claim_id }}, state: {{ claim.claim.validation_state.value }})</span>
             </li>
           {% else %}
@@ -96,7 +100,7 @@
       <section class="section" id="evidence-map">
         <h2>Evidence Map</h2>
         <p>Evidence entries: {{ claims_by_section[report_sections[2]]|length }}</p>
-        {% for evidence in bundle.evidence_map %}
+        {% for evidence in evidence_map %}
           <article class="evidence-card">
             <h3>Claim {{ evidence.claim_id }}</h3>
             <p>Chunk {{ evidence.chunk_id }} from {{ evidence.source_locator }}</p>
@@ -190,7 +194,7 @@
 
       <section class="section section-recommendations">
         <h2>Recommendations</h2>
-        {% for recommendation in bundle.recommendations %}
+        {% for recommendation in recommendations %}
           <article class="recommendation-card">
             <h3>{{ recommendation.hypothesis }}</h3>
             <p>Owner: {{ recommendation.owner }}</p>

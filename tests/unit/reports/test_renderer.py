@@ -16,8 +16,6 @@ from app.evidence.contracts import (
 from app.reports.contracts import (
     ReportBundle,
     ReportClaim,
-    ReportEvidence,
-    ReportRecommendation,
     ReportSection,
     SourceFailure,
     SourceFailureCode,
@@ -102,6 +100,18 @@ def _claim(
 
 def _bundle(*, claims: tuple[ReportClaim, ...]) -> ReportBundle:
     claim_ids = tuple(claim.claim.claim_id for claim in claims)
+    supported = sum(
+        claim.claim.validation_state is ValidationState.SUPPORTED for claim in claims
+    )
+    contested = sum(
+        claim.claim.validation_state is ValidationState.CONTESTED for claim in claims
+    )
+    rejected = sum(
+        claim.claim.validation_state is ValidationState.REJECTED for claim in claims
+    )
+    stale = sum(
+        claim.claim.validation_state is ValidationState.STALE for claim in claims
+    )
     return ReportBundle(
         tenant_key="tenant-a",
         task_id=UUID("00000000-0000-4000-8000-000000000002"),
@@ -113,31 +123,8 @@ def _bundle(*, claims: tuple[ReportClaim, ...]) -> ReportBundle:
         data_cutoff_at=_dt("2026-08-01T09:50:00+00:00"),
         executive_claim_ids=claim_ids,
         claims=claims,
-        recommendations=(
-            ReportRecommendation(
-                recommendation_id=UUID("00000000-0000-4000-8000-000000000555"),
-                hypothesis="Launch two variants in week 2",
-                owner="Growth PM",
-                input_conditions="Traffic trend stable above 5%",
-                leading_kpi="CTR",
-                lagging_kpi="RoAS",
-                experiment_method="Split users 50/50 for two weeks",
-                stop_condition="Negative retention delta above 10%",
-                risk_boundary="Budget and policy guardrails",
-            ),
-        ),
-        evidence_map=(
-            ReportEvidence(
-                claim_id=claims[0].claim.claim_id,
-                chunk_id=UUID("00000000-0000-4000-8000-000000000801"),
-                source_id=UUID("00000000-0000-4000-8000-000000000802"),
-                source_revision_id=UUID("00000000-0000-4000-8000-000000000803"),
-                source_locator="https://example.test/report",
-                locator_span="p1",
-                quote="Observed growth from source.",
-                citation_id=UUID("00000000-0000-4000-8000-000000000804"),
-            ),
-        ),
+        recommendations=(),
+        evidence_map=(),
         missing_sources=(
             SourceFailure(
                 source_id=UUID("00000000-0000-4000-8000-000000000901"),
@@ -148,12 +135,12 @@ def _bundle(*, claims: tuple[ReportClaim, ...]) -> ReportBundle:
             ),
         ),
         validation_summary=ValidationSummary(
-            publishable_claims=1,
-            supported_claims=1,
-            contested_claims=0,
+            publishable_claims=supported + contested,
+            supported_claims=supported,
+            contested_claims=contested,
             insufficient_claims=0,
-            rejected_claims=0,
-            stale_claims=0,
+            rejected_claims=rejected,
+            stale_claims=stale,
             missing_sources=1,
         ),
     )
@@ -210,14 +197,22 @@ def test_renderer_is_deterministic() -> None:
             _claim(
                 claim_id=contested_id,
                 statement="Contested claim B",
-                validation_state=ValidationState.CONTESTED,
+                validation_state=ValidationState.SUPPORTED,
             ),
         )
     )
     renderer = ReportRenderer()
 
     rendered_first = renderer.render(first_bundle)
-    rendered_second = renderer.render(first_bundle)
+    permuted_bundle = first_bundle.model_copy(
+        update={
+            "claims": tuple(reversed(first_bundle.claims)),
+            "executive_claim_ids": tuple(
+                reversed(first_bundle.executive_claim_ids)
+            ),
+        }
+    )
+    rendered_second = renderer.render(permuted_bundle)
 
     assert rendered_first.html == rendered_second.html
     assert rendered_first.manifest == rendered_second.manifest

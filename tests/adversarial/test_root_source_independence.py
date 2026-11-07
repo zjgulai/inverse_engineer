@@ -4,6 +4,7 @@
 GDELT never roots evidence; unknown root != independent.
 """
 
+import inspect
 from uuid import UUID
 
 from app.validation.independence import (
@@ -17,6 +18,7 @@ SRC_A = UUID("00000000-0000-4000-8000-00000000aa01")
 SRC_B = UUID("00000000-0000-4000-8000-00000000aa02")
 SRC_C = UUID("00000000-0000-4000-8000-00000000aa03")
 CLAIM_ID = UUID("00000000-0000-4000-8000-00000000dd01")
+TASK_ID = UUID("00000000-0000-4000-8000-00000000ee01")
 
 
 class TestRootSourceSet:
@@ -87,9 +89,14 @@ class TestGDELTNeverRoots:
             SRC_A, "gdeltevent_v2"
         )
 
+    def test_current_news_gdelt_connector_not_independent(self) -> None:
+        assert not PostgresIndependenceChecker._is_valid_independent_root(
+            SRC_A, "news_gdelt"
+        )
+
     def test_sec_connector_is_valid(self) -> None:
         assert PostgresIndependenceChecker._is_valid_independent_root(
-            SRC_A, "sec_edgar"
+            SRC_A, "official_filing_sec"
         )
 
     def test_feishu_connector_is_valid(self) -> None:
@@ -101,6 +108,110 @@ class TestGDELTNeverRoots:
         assert not PostgresIndependenceChecker._is_valid_independent_root(
             SRC_A, None
         )
+
+    def test_unknown_connector_not_valid(self) -> None:
+        assert not PostgresIndependenceChecker._is_valid_independent_root(
+            SRC_A, "unknown_connector"
+        )
+
+
+class TestCanonicalRootBinding:
+    def test_self_root_requires_exact_recorded_identity_and_allowed_connector(self) -> None:
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_A,
+            material_root_source_id=None,
+            recorded_root_source_id=SRC_A,
+            material_connector_name="web_page",
+            material_status="active",
+            root_connector_name="web_page",
+            root_root_source_id=None,
+            root_status="active",
+        ) == SRC_A
+
+    def test_quoted_source_collapses_to_declared_canonical_root(self) -> None:
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_B,
+            material_root_source_id=SRC_A,
+            recorded_root_source_id=SRC_A,
+            material_connector_name="web_page",
+            material_status="active",
+            root_connector_name="official_filing_sec",
+            root_root_source_id=None,
+            root_status="active",
+        ) == SRC_A
+
+    def test_nested_or_cyclic_recorded_root_fails_closed(self) -> None:
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_B,
+            material_root_source_id=SRC_A,
+            recorded_root_source_id=SRC_A,
+            material_connector_name="web_page",
+            material_status="active",
+            root_connector_name="official_filing_sec",
+            root_root_source_id=SRC_C,
+            root_status="active",
+        ) is None
+
+    def test_ineligible_material_cannot_borrow_eligible_root(self) -> None:
+        for connector_name in ("news_gdelt", "gdeltevent", "unknown_connector"):
+            assert PostgresIndependenceChecker._validated_root_id(
+                material_source_id=SRC_B,
+                material_root_source_id=SRC_A,
+                recorded_root_source_id=SRC_A,
+                material_connector_name=connector_name,
+                material_status="active",
+                root_connector_name="official_filing_sec",
+                root_root_source_id=None,
+                root_status="active",
+            ) is None
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_B,
+            material_root_source_id=SRC_A,
+            recorded_root_source_id=SRC_A,
+            material_connector_name="web_page",
+            material_status="active",
+            root_connector_name="official_filing_sec",
+            root_root_source_id=SRC_A,
+            root_status="active",
+        ) is None
+
+    def test_mismatched_or_ineligible_root_fails_closed(self) -> None:
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_B,
+            material_root_source_id=SRC_A,
+            recorded_root_source_id=SRC_C,
+            material_connector_name="web_page",
+            material_status="active",
+            root_connector_name="official_filing_sec",
+            root_root_source_id=None,
+            root_status="active",
+        ) is None
+        assert PostgresIndependenceChecker._validated_root_id(
+            material_source_id=SRC_A,
+            material_root_source_id=None,
+            recorded_root_source_id=SRC_A,
+            material_connector_name="news_gdelt",
+            material_status="active",
+            root_connector_name="news_gdelt",
+            root_root_source_id=None,
+            root_status="active",
+        ) is None
+
+
+def test_independence_interface_requires_full_scope_and_exact_evidence_subset() -> None:
+    signature = inspect.signature(PostgresIndependenceChecker.check_independence)
+
+    assert tuple(signature.parameters) == (
+        "self",
+        "tenant_key",
+        "task_id",
+        "claim_id",
+        "evidence_ids",
+    )
+    assert all(
+        signature.parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+        for name in ("tenant_key", "task_id", "claim_id", "evidence_ids")
+    )
 
 
 class TestFilingVsQuotingArticles:

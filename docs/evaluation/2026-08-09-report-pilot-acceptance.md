@@ -1,5 +1,7 @@
 # Report & Pilot 离线验收报告
 
+> **Status correction (2026-08-09): disputed_acceptance.** This historical draft is preserved as evidence, but its frozen/vacuous Gate and simulated Shadow claims are not canonical. See `project-status.json` and the fresh M1-A Acceptance plan.
+
 日期：2026-08-09  
 迁移：`0015_runtime_integrity_replay`（延用 Deep Research Task 3 Head）  
 结论：**Report & Pilot（RP-T1～T9）实现、离线合约测试、G1–G7 质量门、PBK 对抗审计与 E2E Shadow 轮廓已通过。真实私有化 Feishu transport、生产 ACL 查询、企业模型调用、报告域名/反向代理、S3 保留策略、Shadow 用户样本与 5–20 人 Pilot allowlist 尚未获批，本批次在 RP-D1/RP-D2/RP-D3 三个 Decision Gate 前停止。**

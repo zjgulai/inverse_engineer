@@ -11,9 +11,12 @@ from app.evidence.contracts import ValidationState
 from app.reports.contracts import (
     RenderedReport,
     ReportBundle,
+    ReportClaim,
+    ReportEvidence,
+    ReportRecommendation,
     ReportSection,
-    UnpublishableReportError,
 )
+from app.reports.publication import publication_label, validate_report_bundle
 
 _TEMPLATE_VERSION = "report-template-v1"
 
@@ -47,13 +50,29 @@ class ReportRenderer:
         self._inline_css = _read_report_css(static_root / "report.css")
 
     def render(self, bundle: ReportBundle) -> RenderedReport:
+        validate_report_bundle(bundle)
+        ordered_claims = tuple(sorted(bundle.claims, key=_claim_sort_key))
         executive_claims = _select_executive_claims(bundle)
-        _validate_executive_claims(executive_claims)
-
-        claims_by_section = _group_by_section(bundle.claims)
+        claims_by_section = _group_by_section(ordered_claims)
         claims_map = {claim.claim.claim_id: claim for claim in bundle.claims}
+        evidence_map = tuple(sorted(bundle.evidence_map, key=_evidence_sort_key))
+        recommendations = tuple(
+            sorted(bundle.recommendations, key=_recommendation_sort_key)
+        )
+        publication_labels = {
+            claim.claim.claim_id: label
+            for claim in ordered_claims
+            if (label := publication_label(claim)) is not None
+        }
 
-        manifest = _build_manifest(bundle=bundle, claims_by_section=claims_by_section)
+        manifest = _build_manifest(
+            bundle=bundle,
+            claims_by_section=claims_by_section,
+            executive_claims=executive_claims,
+            ordered_claims=ordered_claims,
+            evidence_map=evidence_map,
+            recommendations=recommendations,
+        )
         html = self._template.render(
             bundle=bundle,
             report_sections=tuple(ReportSection),
@@ -61,6 +80,9 @@ class ReportRenderer:
             executive_claims=executive_claims,
             all_claim_ids={str(claim.claim.claim_id) for claim in bundle.claims},
             claims_map=claims_map,
+            evidence_map=evidence_map,
+            recommendations=recommendations,
+            publication_labels=publication_labels,
             inline_css=self._inline_css,
             validation_state_labels={state.value: state.value for state in ValidationState},
         )
@@ -72,39 +94,20 @@ class ReportRenderer:
         )
 
 
-def _select_executive_claims(bundle: ReportBundle):
-    claim_index = {claim.claim.claim_id: claim for claim in bundle.claims}
-    selected = []
-    seen: set[str] = set()
-
-    for claim_id in bundle.executive_claim_ids:
-        claim = claim_index.get(claim_id)
-        if claim is None:
-            raise ValueError(f"executive claim id not found in claims: {claim_id}")
-        claim_key = str(claim_id)
-        if claim_key in seen:
-            continue
-        seen.add(claim_key)
-        selected.append(claim)
-
-    return tuple(selected)
-
-
-def _validate_executive_claims(executive_claims: tuple[Any, ...]) -> None:
-    unsupported = tuple(
-        claim.claim.claim_id
-        for claim in executive_claims
-        if claim.claim.validation_state not in {
-            ValidationState.SUPPORTED,
-            ValidationState.CONTESTED,
-        }
+def _select_executive_claims(bundle: ReportBundle) -> tuple[ReportClaim, ...]:
+    selected = set(bundle.executive_claim_ids)
+    return tuple(
+        sorted(
+            (claim for claim in bundle.claims if claim.claim.claim_id in selected),
+            key=_claim_sort_key,
+        )
     )
-    if unsupported:
-        raise UnpublishableReportError(unsupported)
 
 
-def _group_by_section(claims: tuple[Any, ...]):
-    grouped: dict[ReportSection, list[Any]] = defaultdict(list)
+def _group_by_section(
+    claims: tuple[ReportClaim, ...],
+) -> dict[ReportSection, list[ReportClaim]]:
+    grouped: dict[ReportSection, list[ReportClaim]] = defaultdict(list)
     for claim in claims:
         grouped[claim.section].append(claim)
 
@@ -119,7 +122,11 @@ def _group_by_section(claims: tuple[Any, ...]):
 def _build_manifest(
     *,
     bundle: ReportBundle,
-    claims_by_section: dict[ReportSection, list[Any]],
+    claims_by_section: dict[ReportSection, list[ReportClaim]],
+    executive_claims: tuple[ReportClaim, ...],
+    ordered_claims: tuple[ReportClaim, ...],
+    evidence_map: tuple[ReportEvidence, ...],
+    recommendations: tuple[ReportRecommendation, ...],
 ) -> dict[str, Any]:
     return {
         "template": {
@@ -132,7 +139,15 @@ def _build_manifest(
         "audit_id": str(bundle.audit_id),
         "tenant_key": bundle.tenant_key,
         "executive_claim_ids": [
-            str(claim_id) for claim_id in bundle.executive_claim_ids
+            str(claim.claim.claim_id) for claim in executive_claims
+        ],
+        "claim_ids": [str(claim.claim.claim_id) for claim in ordered_claims],
+        "claim_evidence_ids": [
+            str(evidence.claim_evidence_id) for evidence in evidence_map
+        ],
+        "recommendation_ids": [
+            str(recommendation.recommendation_id)
+            for recommendation in recommendations
         ],
         "claim_counts": {
             section.value: len(claims_by_section[section])
@@ -152,6 +167,28 @@ def _build_manifest(
 def _read_report_css(css_path: Path) -> str:
     with css_path.open("r", encoding="utf-8") as handle:
         return handle.read()
+
+
+def _claim_sort_key(claim: ReportClaim) -> tuple[int, int, str]:
+    return (
+        tuple(ReportSection).index(claim.section),
+        claim.order,
+        str(claim.claim.claim_id),
+    )
+
+
+def _evidence_sort_key(evidence: ReportEvidence) -> tuple[str, str, str]:
+    return (
+        str(evidence.claim_id),
+        str(evidence.chunk_id),
+        str(evidence.claim_evidence_id),
+    )
+
+
+def _recommendation_sort_key(
+    recommendation: ReportRecommendation,
+) -> tuple[str, str]:
+    return (str(recommendation.claim_id), str(recommendation.recommendation_id))
 
 
 __all__ = ["ReportRenderer"]

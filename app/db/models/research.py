@@ -8,6 +8,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Table,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -20,6 +21,7 @@ from app.db.models.identity import UUID_DEFAULT
 
 UUID = PGUUID(as_uuid=True)
 MONEY = Numeric(24, 12)
+M1A_NUMERIC = Numeric(38, 12)
 
 
 research_contracts = Table(
@@ -312,6 +314,12 @@ budget_reservations = Table(
     Column("reservation_id", UUID, primary_key=True, server_default=UUID_DEFAULT),
     Column("task_id", UUID, nullable=False),
     Column("operation_key", String(512), nullable=False),
+    Column("work_item_id", UUID),
+    Column("worker_run_id", UUID),
+    Column("attempt", Integer),
+    Column("execution_spec_hash", String(64)),
+    Column("worker_model_policy_hash", String(64)),
+    Column("evidence_bundle_version", Integer),
     Column("estimated_cost_usd", MONEY, nullable=False),
     Column("source_slots", Integer, nullable=False, server_default=text("0")),
     Column("status", String(32), nullable=False, server_default="reserved"),
@@ -334,10 +342,76 @@ budget_reservations = Table(
         "AND settled_at IS NOT NULL)",
         name="budget_reservation_settlement_consistency",
     ),
+    CheckConstraint(
+        "(work_item_id IS NULL AND worker_run_id IS NULL AND attempt IS NULL "
+        "AND execution_spec_hash IS NULL AND worker_model_policy_hash IS NULL "
+        "AND evidence_bundle_version IS NULL) OR "
+        "(work_item_id IS NOT NULL AND worker_run_id IS NOT NULL AND attempt > 0 "
+        "AND execution_spec_hash ~ '^[0-9a-f]{64}$' "
+        "AND worker_model_policy_hash ~ '^[0-9a-f]{64}$' "
+        "AND evidence_bundle_version > 0)",
+        name="budget_reservation_worker_binding_all_or_none",
+    ),
     ForeignKeyConstraint(
         ["tenant_key", "task_id"],
         ["research_budgets.tenant_key", "research_budgets.task_id"],
         ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "work_item_id"],
+        [
+            "research_work_items.tenant_key",
+            "research_work_items.task_id",
+            "research_work_items.work_item_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "work_item_id"],
+        [
+            "research_worker_execution_specs.tenant_key",
+            "research_worker_execution_specs.task_id",
+            "research_worker_execution_specs.work_item_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "worker_model_policy_hash"],
+        [
+            "research_worker_model_policies.tenant_key",
+            "research_worker_model_policies.policy_hash",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "reservation_id",
+        name="uq_budget_reservation_tenant_task_reservation",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "worker_run_id",
+        name="uq_budget_reservation_worker_run",
     ),
     UniqueConstraint("tenant_key", "task_id", "operation_key"),
 )
@@ -445,9 +519,7 @@ research_work_items = Table(
         "tenant_key",
         "dispatch_ready_at",
         "work_item_id",
-        postgresql_where=text(
-            "state = 'pending' AND dispatch_ready_at IS NOT NULL"
-        ),
+        postgresql_where=text("state = 'pending' AND dispatch_ready_at IS NOT NULL"),
     ),
 )
 
@@ -607,6 +679,9 @@ counterevidence_reviews = Table(
     Column("task_id", UUID, nullable=False),
     Column("claim_id", UUID, nullable=False),
     Column("worker_run_id", UUID, nullable=False),
+    Column("evidence_bundle_version", Integer),
+    Column("schema_version", String(64)),
+    Column("result_hash", String(64)),
     Column("status", String(32), nullable=False, server_default="running"),
     Column("query_hash", String(64), nullable=False),
     Column("result_payload", JSONB),
@@ -623,6 +698,17 @@ counterevidence_reviews = Table(
     CheckConstraint(
         "completed_at IS NULL OR completed_at >= started_at",
         name="counterevidence_review_time_order",
+    ),
+    CheckConstraint(
+        "(schema_version IS NULL AND evidence_bundle_version IS NULL "
+        "AND result_hash IS NULL) OR "
+        "(schema_version = 'counterevidence-v1' "
+        "AND evidence_bundle_version IS NOT NULL "
+        "AND evidence_bundle_version > 0 "
+        "AND result_hash ~ '^[0-9a-f]{64}$' "
+        "AND status = 'completed' "
+        "AND jsonb_typeof(result_payload) = 'object')",
+        name="counterevidence_review_v2_integrity",
     ),
     ForeignKeyConstraint(
         ["tenant_key", "task_id"],
@@ -643,6 +729,15 @@ counterevidence_reviews = Table(
         ],
         ondelete="RESTRICT",
     ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
     UniqueConstraint("tenant_key", "task_id", "claim_id"),
 )
 
@@ -652,6 +747,7 @@ metric_computations = Table(
     Column("tenant_key", String(128), primary_key=True),
     Column("metric_computation_id", UUID, primary_key=True, server_default=UUID_DEFAULT),
     Column("task_id", UUID, nullable=False),
+    Column("metric_request_id", UUID, nullable=False),
     Column("metric_definition_id", UUID, nullable=False),
     Column("operation_key", String(512), nullable=False),
     Column("operation", String(32), nullable=False),
@@ -660,6 +756,8 @@ metric_computations = Table(
     Column("unit", String(128), nullable=False),
     Column("input_hash", String(64), nullable=False),
     Column("output_hash", String(64), nullable=False),
+    Column("formula_version", String(128), nullable=False),
+    Column("rounding_policy", String(128), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     CheckConstraint(
         "operation IN ('count', 'count_distinct', 'sum', 'mean', 'median', 'ratio', "
@@ -669,6 +767,10 @@ metric_computations = Table(
     CheckConstraint("jsonb_typeof(operands) = 'array'", name="metric_computation_operands_array"),
     CheckConstraint("char_length(input_hash) = 64", name="metric_computation_input_hash_length"),
     CheckConstraint("char_length(output_hash) = 64", name="metric_computation_output_hash_length"),
+    CheckConstraint(
+        "btrim(formula_version) <> '' AND btrim(rounding_policy) <> ''",
+        name="metric_computation_replay_metadata_nonempty",
+    ),
     ForeignKeyConstraint(
         ["tenant_key", "task_id"],
         ["research_tasks.tenant_key", "research_tasks.task_id"],
@@ -679,7 +781,23 @@ metric_computations = Table(
         ["metric_definitions.tenant_key", "metric_definitions.metric_definition_id"],
         ondelete="RESTRICT",
     ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "metric_request_id"],
+        [
+            "metric_requests.tenant_key",
+            "metric_requests.task_id",
+            "metric_requests.metric_request_id",
+        ],
+        ondelete="RESTRICT",
+        name="fk_metric_computations_exact_request",
+    ),
     UniqueConstraint("tenant_key", "task_id", "operation_key"),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "metric_request_id",
+        name="uq_metric_computation_request",
+    ),
 )
 
 research_dossier_versions = Table(
@@ -687,6 +805,7 @@ research_dossier_versions = Table(
     Base.metadata,
     Column("tenant_key", String(128), primary_key=True),
     Column("dossier_version_id", UUID, primary_key=True, server_default=UUID_DEFAULT),
+    Column("dossier_id", UUID),
     Column("task_id", UUID, nullable=False),
     Column("version", Integer, nullable=False),
     Column("contract_id", UUID, nullable=False),
@@ -721,6 +840,852 @@ research_dossier_versions = Table(
         ],
         ondelete="RESTRICT",
     ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        name="fk_research_dossier_exact_evidence_bundle",
+        ondelete="RESTRICT",
+    ),
     UniqueConstraint("tenant_key", "task_id", "version"),
     UniqueConstraint("tenant_key", "task_id", "dossier_hash"),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "dossier_id",
+        "version",
+        name="uq_research_dossier_identity_version",
+    ),
+)
+
+research_evidence_bundle_versions = Table(
+    "research_evidence_bundle_versions",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("evidence_bundle_version", Integer, primary_key=True),
+    Column("bundle_hash", String(64), nullable=False),
+    Column("acl_snapshot_id", UUID, nullable=False),
+    Column("index_generation", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "evidence_bundle_version > 0",
+        name="research_evidence_bundle_version_positive",
+    ),
+    CheckConstraint(
+        "bundle_hash ~ '^[0-9a-f]{64}$'",
+        name="research_evidence_bundle_hash_sha256",
+    ),
+    CheckConstraint(
+        "index_generation >= 0",
+        name="research_evidence_bundle_generation_nonnegative",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id"],
+        ["research_tasks.tenant_key", "research_tasks.task_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "acl_snapshot_id"],
+        ["acl_check_runs.tenant_key", "acl_check_runs.acl_check_run_id"],
+        ondelete="RESTRICT",
+    ),
+)
+
+research_worker_model_policies = Table(
+    "research_worker_model_policies",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("policy_id", UUID, primary_key=True),
+    Column("schema_version", String(64), nullable=False),
+    Column("work_kind", String(128), nullable=False),
+    Column("max_input_tokens", Integer, nullable=False),
+    Column("max_output_tokens", Integer, nullable=False),
+    Column("single_call_cost_cap_usd", MONEY, nullable=False),
+    Column("wall_time_cap_seconds", Integer, nullable=False),
+    Column("policy_payload_json", Text, nullable=False),
+    Column("policy_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "schema_version = 'm1a-worker-model-policy-v1'",
+        name="research_worker_model_policy_schema_version",
+    ),
+    CheckConstraint(
+        "work_kind IN ('channel_radar', 'voc_jtbd', 'competitor_research', "
+        "'content_analysis', 'opportunity_scoring', 'red_team')",
+        name="research_worker_model_policy_work_kind",
+    ),
+    CheckConstraint(
+        "max_input_tokens > 0",
+        name="research_worker_model_policy_input_tokens_positive",
+    ),
+    CheckConstraint(
+        "max_output_tokens > 0",
+        name="research_worker_model_policy_output_tokens_positive",
+    ),
+    CheckConstraint(
+        "single_call_cost_cap_usd > 0",
+        name="research_worker_model_policy_cost_positive",
+    ),
+    CheckConstraint(
+        "wall_time_cap_seconds > 0",
+        name="research_worker_model_policy_wall_positive",
+    ),
+    CheckConstraint(
+        "policy_hash ~ '^[0-9a-f]{64}$'",
+        name="research_worker_model_policy_hash_sha256",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(policy_payload_json::jsonb) = 'object'",
+        name="research_worker_model_policy_payload_object",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key"],
+        ["tenants.tenant_key"],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "work_kind",
+        name="uq_research_worker_model_policy_work_kind",
+    ),
+    UniqueConstraint("tenant_key", "policy_hash"),
+)
+
+research_worker_execution_specs = Table(
+    "research_worker_execution_specs",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("work_item_id", UUID, primary_key=True),
+    Column("schema_version", String(64), nullable=False),
+    Column("work_kind", String(128), nullable=False),
+    Column("approved_subquestion_id", UUID, nullable=False),
+    Column("worker_model_policy_id", UUID, nullable=False),
+    Column("worker_model_policy_hash", String(64), nullable=False),
+    Column("evidence_bundle_version", Integer, nullable=False),
+    Column("spec_payload_json", Text, nullable=False),
+    Column("spec_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "schema_version = 'm1a-worker-execution-spec-v1'",
+        name="research_worker_execution_spec_schema_version",
+    ),
+    CheckConstraint(
+        "work_kind IN ('channel_radar', 'voc_jtbd', 'competitor_research', "
+        "'content_analysis', 'opportunity_scoring', 'red_team')",
+        name="research_worker_execution_spec_work_kind",
+    ),
+    CheckConstraint(
+        "evidence_bundle_version > 0",
+        name="research_worker_execution_spec_bundle_positive",
+    ),
+    CheckConstraint(
+        "spec_hash ~ '^[0-9a-f]{64}$'",
+        name="research_worker_execution_spec_hash_sha256",
+    ),
+    CheckConstraint(
+        "worker_model_policy_hash ~ '^[0-9a-f]{64}$'",
+        name="research_worker_execution_spec_policy_hash_sha256",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(spec_payload_json::jsonb) = 'object'",
+        name="research_worker_execution_spec_payload_object",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "worker_model_policy_id"],
+        [
+            "research_worker_model_policies.tenant_key",
+            "research_worker_model_policies.policy_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "work_item_id"],
+        [
+            "research_work_items.tenant_key",
+            "research_work_items.task_id",
+            "research_work_items.work_item_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "work_kind",
+        "approved_subquestion_id",
+        name="uq_research_worker_execution_spec_subquestion_kind",
+    ),
+    UniqueConstraint("tenant_key", "task_id", "spec_hash"),
+)
+
+research_evidence_bundle_members = Table(
+    "research_evidence_bundle_members",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("evidence_bundle_version", Integer, primary_key=True),
+    Column("chunk_id", UUID, primary_key=True),
+    Column("source_id", UUID, nullable=False),
+    Column("root_source_id", UUID, nullable=False),
+    Column("source_revision_id", UUID, nullable=False),
+    Column("resource_id", UUID),
+    Column("source_locator", String(2048), nullable=False),
+    Column("content_hash", String(64), nullable=False),
+    Column("locator_hash", String(64), nullable=False),
+    Column("event_time", DateTime(timezone=True)),
+    Column("captured_at", DateTime(timezone=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "content_hash ~ '^[0-9a-f]{64}$' AND locator_hash ~ '^[0-9a-f]{64}$'",
+        name="research_evidence_bundle_member_hashes_sha256",
+    ),
+    CheckConstraint(
+        "btrim(source_locator) <> ''",
+        name="research_evidence_bundle_member_locator_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "source_id", "source_revision_id"],
+        [
+            "source_revisions.tenant_key",
+            "source_revisions.source_id",
+            "source_revisions.source_revision_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "chunk_id", "source_revision_id"],
+        ["chunks.tenant_key", "chunks.chunk_id", "chunks.source_revision_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "root_source_id"],
+        ["sources.tenant_key", "sources.source_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "resource_id"],
+        ["resources.tenant_key", "resources.resource_id"],
+        ondelete="RESTRICT",
+    ),
+)
+
+worker_model_outputs = Table(
+    "worker_model_outputs",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("typed_output_id", UUID, primary_key=True, server_default=UUID_DEFAULT),
+    Column("work_item_id", UUID, nullable=False),
+    Column("origin_worker_run_id", UUID, nullable=False),
+    Column("model_run_id", UUID, nullable=False),
+    Column("request_id", UUID, nullable=False),
+    Column("input_hash", String(64), nullable=False),
+    Column("prompt_hash", String(64), nullable=False),
+    Column("execution_spec_hash", String(64), nullable=False),
+    Column("prompt_template_version", String(128), nullable=False),
+    Column("output_schema_name", String(255), nullable=False),
+    Column("output_schema_version", String(128), nullable=False),
+    Column("output_payload", JSONB, nullable=False),
+    Column("output_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "input_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_model_output_input_hash_sha256",
+    ),
+    CheckConstraint(
+        "prompt_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_model_output_prompt_hash_sha256",
+    ),
+    CheckConstraint(
+        "execution_spec_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_model_output_execution_spec_hash_sha256",
+    ),
+    CheckConstraint(
+        "output_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_model_output_hash_sha256",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(output_payload) = 'object'",
+        name="worker_model_output_payload_object",
+    ),
+    CheckConstraint(
+        "request_id = origin_worker_run_id",
+        name="worker_model_output_request_is_origin_worker_run",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "work_item_id"],
+        [
+            "research_work_items.tenant_key",
+            "research_work_items.task_id",
+            "research_work_items.work_item_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "origin_worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "model_run_id"],
+        ["model_runs.tenant_key", "model_runs.task_id", "model_runs.model_run_id"],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "work_item_id",
+        "execution_spec_hash",
+        name="worker_model_outputs_retry_stable_identity",
+    ),
+    UniqueConstraint("tenant_key", "task_id", "origin_worker_run_id"),
+    UniqueConstraint("tenant_key", "task_id", "model_run_id"),
+    UniqueConstraint("tenant_key", "request_id"),
+)
+
+worker_model_output_uses = Table(
+    "worker_model_output_uses",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, primary_key=True),
+    Column("typed_output_id", UUID, nullable=False),
+    Column("work_item_id", UUID, nullable=False),
+    Column("execution_spec_hash", String(64), nullable=False),
+    Column("used_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "execution_spec_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_model_output_use_spec_hash_sha256",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "typed_output_id"],
+        [
+            "worker_model_outputs.tenant_key",
+            "worker_model_outputs.task_id",
+            "worker_model_outputs.typed_output_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+)
+
+research_bundle_budget_reservations = Table(
+    "research_bundle_budget_reservations",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("evidence_bundle_version", Integer, primary_key=True),
+    Column("reservation_id", UUID, nullable=False),
+    Column("distinct_source_count", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "evidence_bundle_version > 0 AND distinct_source_count > 0",
+        name="research_bundle_budget_reservation_positive",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "reservation_id"],
+        [
+            "budget_reservations.tenant_key",
+            "budget_reservations.task_id",
+            "budget_reservations.reservation_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint("tenant_key", "task_id", "reservation_id"),
+)
+
+worker_output_commit_manifests_v2 = Table(
+    "worker_output_commit_manifests_v2",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, primary_key=True),
+    Column("schema_version", String(64), nullable=False),
+    Column("membership_payload", JSONB, nullable=False),
+    Column("manifest_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "schema_version = 'worker-output-membership-v2'",
+        name="worker_output_manifest_v2_schema_version",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(membership_payload) = 'object' "
+        "AND membership_payload ?& ARRAY['observation_ids', 'claim_ids', "
+        "'claim_evidence_ids', 'metric_request_ids', 'metric_operand_keys', "
+        "'gap_ids', 'contradiction_ids', 'counterevidence_review_ids', "
+        "'counterreview_attestation_ids'] "
+        "AND membership_payload - ARRAY['observation_ids', 'claim_ids', "
+        "'claim_evidence_ids', 'metric_request_ids', 'metric_operand_keys', "
+        "'gap_ids', 'contradiction_ids', 'counterevidence_review_ids', "
+        "'counterreview_attestation_ids'] = '{}'::jsonb "
+        "AND jsonb_typeof(membership_payload->'observation_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'claim_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'claim_evidence_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'metric_request_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'metric_operand_keys') = 'array' "
+        "AND jsonb_typeof(membership_payload->'gap_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'contradiction_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'counterevidence_review_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'counterreview_attestation_ids') "
+        "= 'array'",
+        name="worker_output_manifest_v2_payload_shape",
+    ),
+    CheckConstraint(
+        "manifest_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_output_manifest_v2_hash_sha256",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "worker_output_commits.tenant_key",
+            "worker_output_commits.task_id",
+            "worker_output_commits.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
+)
+
+worker_counterreview_attestations = Table(
+    "worker_counterreview_attestations",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("attestation_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, nullable=False),
+    Column("execution_spec_hash", String(64), nullable=False),
+    Column("schema_version", String(64), nullable=False),
+    Column("result_payload", JSONB, nullable=False),
+    Column("result_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "schema_version = 'counterreview-attestation-v1'",
+        name="worker_counterreview_attestation_schema_version",
+    ),
+    CheckConstraint(
+        "execution_spec_hash ~ '^[0-9a-f]{64}$' AND result_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_counterreview_attestation_hashes_sha256",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(result_payload) = 'object'",
+        name="worker_counterreview_attestation_payload_object",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint("tenant_key", "task_id", "worker_run_id"),
+)
+
+research_source_failures = Table(
+    "research_source_failures",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("source_failure_id", UUID, primary_key=True),
+    Column("task_id", UUID, nullable=False),
+    Column("evidence_bundle_version", Integer, nullable=False),
+    Column("source_id", UUID, nullable=False),
+    Column("source_locator", String(2048), nullable=False),
+    Column("connector_name", String(128), nullable=False),
+    Column("code", String(32), nullable=False),
+    Column("detail", String(4096), nullable=False),
+    Column("failed_at", DateTime(timezone=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "evidence_bundle_version > 0",
+        name="research_source_failure_bundle_version_positive",
+    ),
+    CheckConstraint(
+        "code IN ('SOURCE_UNAVAILABLE', 'FORBIDDEN', 'EMPTY', 'NETWORK')",
+        name="research_source_failure_code",
+    ),
+    CheckConstraint(
+        "btrim(source_locator) <> '' "
+        "AND btrim(connector_name) <> '' "
+        "AND btrim(code) <> '' "
+        "AND btrim(detail) <> ''",
+        name="research_source_failure_text_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id"],
+        ["research_tasks.tenant_key", "research_tasks.task_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "source_id"],
+        ["sources.tenant_key", "sources.source_id"],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "evidence_bundle_version",
+        "source_id",
+        name="uq_research_source_failure_task_bundle_source",
+    ),
+)
+
+worker_output_commits = Table(
+    "worker_output_commits",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, primary_key=True),
+    Column("output_hash", String(64), nullable=False),
+    Column("model_run_id", UUID),
+    Column("evidence_bundle_version", Integer, nullable=False),
+    Column("committed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "output_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_output_commit_hash_sha256",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "model_run_id"],
+        ["model_runs.tenant_key", "model_runs.task_id", "model_runs.model_run_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "evidence_bundle_version"],
+        [
+            "research_evidence_bundle_versions.tenant_key",
+            "research_evidence_bundle_versions.task_id",
+            "research_evidence_bundle_versions.evidence_bundle_version",
+        ],
+        ondelete="RESTRICT",
+    ),
+)
+
+worker_output_commit_manifests = Table(
+    "worker_output_commit_manifests",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, primary_key=True),
+    Column("schema_version", String(64), nullable=False),
+    Column("membership_payload", JSONB, nullable=False),
+    Column("manifest_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "schema_version = 'worker-output-membership-v1'",
+        name="worker_output_manifest_schema_version",
+    ),
+    CheckConstraint(
+        "jsonb_typeof(membership_payload) = 'object' "
+        "AND membership_payload ?& ARRAY['observation_ids', 'claim_ids', "
+        "'claim_evidence_ids', 'metric_request_ids', 'metric_operand_keys', "
+        "'gap_ids', 'contradiction_ids'] "
+        "AND membership_payload - ARRAY['observation_ids', 'claim_ids', "
+        "'claim_evidence_ids', 'metric_request_ids', 'metric_operand_keys', "
+        "'gap_ids', 'contradiction_ids'] = '{}'::jsonb "
+        "AND jsonb_typeof(membership_payload->'observation_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'claim_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'claim_evidence_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'metric_request_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'metric_operand_keys') = 'array' "
+        "AND jsonb_typeof(membership_payload->'gap_ids') = 'array' "
+        "AND jsonb_typeof(membership_payload->'contradiction_ids') = 'array'",
+        name="worker_output_manifest_payload_shape",
+    ),
+    CheckConstraint(
+        "manifest_hash ~ '^[0-9a-f]{64}$'",
+        name="worker_output_manifest_hash_sha256",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "worker_output_commits.tenant_key",
+            "worker_output_commits.task_id",
+            "worker_output_commits.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
+)
+
+metric_requests = Table(
+    "metric_requests",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("metric_request_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, nullable=False),
+    Column("metric_definition_id", UUID, nullable=False),
+    Column("subquestion_id", UUID, nullable=False),
+    Column("claim_id", UUID),
+    Column("operation", String(32), nullable=False),
+    Column("result_unit", String(128), nullable=False),
+    Column("result_grain", String(128), nullable=False),
+    Column("result_window", String(255), nullable=False),
+    Column("timezone", String(128), nullable=False),
+    Column("top_k", Integer),
+    Column("input_hash", String(64), nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("block_reason", String(255)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "operation IN ('count', 'count_distinct', 'sum', 'mean', 'median', "
+        "'ratio', 'percent_change', 'share', 'top_k_share')",
+        name="metric_request_operation",
+    ),
+    CheckConstraint(
+        "input_hash ~ '^[0-9a-f]{64}$'",
+        name="metric_request_input_hash_sha256",
+    ),
+    CheckConstraint(
+        "status IN ('pending', 'succeeded', 'blocked')",
+        name="metric_request_status",
+    ),
+    CheckConstraint(
+        "(status = 'pending' AND block_reason IS NULL) OR "
+        "(status = 'succeeded' AND block_reason IS NULL) OR "
+        "(status = 'blocked' AND block_reason IS NOT NULL "
+        "AND btrim(block_reason) <> '')",
+        name="metric_request_status_consistency",
+    ),
+    CheckConstraint(
+        "(operation = 'top_k_share' AND top_k IS NOT NULL AND top_k > 0) OR "
+        "(operation <> 'top_k_share' AND top_k IS NULL)",
+        name="metric_request_top_k_consistency",
+    ),
+    CheckConstraint(
+        "btrim(result_unit) <> '' AND btrim(result_grain) <> '' "
+        "AND btrim(result_window) <> '' AND btrim(timezone) <> ''",
+        name="metric_request_scope_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id"],
+        ["research_tasks.tenant_key", "research_tasks.task_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "metric_definition_id"],
+        ["metric_definitions.tenant_key", "metric_definitions.metric_definition_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "claim_id"],
+        ["claims.tenant_key", "claims.task_id", "claims.claim_id"],
+        name="fk_metric_requests_exact_claim",
+        ondelete="RESTRICT",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "claim_id",
+        name="uq_metric_requests_claim",
+    ),
+)
+
+metric_request_operands = Table(
+    "metric_request_operands",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("metric_request_id", UUID, primary_key=True),
+    Column("operand_id", UUID, primary_key=True),
+    Column("ordinal", Integer, nullable=False),
+    Column("role", String(32), nullable=False),
+    Column("value", M1A_NUMERIC, nullable=False),
+    Column("distinct_key", String(512)),
+    Column("entity_id", UUID),
+    Column("source_id", UUID, nullable=False),
+    Column("chunk_id", UUID, nullable=False),
+    Column("unit", String(128), nullable=False),
+    Column("grain", String(128), nullable=False),
+    Column("window", String(255), nullable=False),
+    Column("timezone", String(128), nullable=False),
+    CheckConstraint("ordinal >= 0", name="metric_request_operand_ordinal_nonnegative"),
+    CheckConstraint(
+        "role IN ('value', 'numerator', 'denominator', 'baseline', 'current')",
+        name="metric_request_operand_role",
+    ),
+    CheckConstraint(
+        "btrim(unit) <> '' AND btrim(grain) <> '' "
+        "AND btrim(\"window\") <> '' AND btrim(timezone) <> ''",
+        name="metric_request_operand_scope_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "metric_request_id"],
+        [
+            "metric_requests.tenant_key",
+            "metric_requests.task_id",
+            "metric_requests.metric_request_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "source_id"],
+        ["sources.tenant_key", "sources.source_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "chunk_id"],
+        ["chunks.tenant_key", "chunks.chunk_id"],
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "tenant_key",
+        "task_id",
+        "metric_request_id",
+        "ordinal",
+        name="uq_metric_request_operand_ordinal",
+    ),
+)
+
+evidence_gaps = Table(
+    "evidence_gaps",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("gap_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, nullable=False),
+    Column("subquestion_id", UUID, nullable=False),
+    Column("description", String(4096), nullable=False),
+    Column("caused_by", String(255), nullable=False),
+    Column("impact", String(4096)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "btrim(description) <> '' AND btrim(caused_by) <> ''",
+        name="evidence_gap_text_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id"],
+        ["research_tasks.tenant_key", "research_tasks.task_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+)
+
+claim_contradictions = Table(
+    "claim_contradictions",
+    Base.metadata,
+    Column("tenant_key", String(128), primary_key=True),
+    Column("task_id", UUID, primary_key=True),
+    Column("contradiction_id", UUID, primary_key=True),
+    Column("worker_run_id", UUID, nullable=False),
+    Column("subquestion_id", UUID, nullable=False),
+    Column("claim_id_a", UUID, nullable=False),
+    Column("claim_id_b", UUID, nullable=False),
+    Column("dimension", String(255), nullable=False),
+    Column("detail", String(4096), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "claim_id_a <> claim_id_b",
+        name="claim_contradiction_distinct_claims",
+    ),
+    CheckConstraint(
+        "btrim(dimension) <> ''",
+        name="claim_contradiction_dimension_nonempty",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id"],
+        ["research_tasks.tenant_key", "research_tasks.task_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "worker_run_id"],
+        [
+            "research_worker_runs.tenant_key",
+            "research_worker_runs.task_id",
+            "research_worker_runs.worker_run_id",
+        ],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "claim_id_a"],
+        ["claims.tenant_key", "claims.task_id", "claims.claim_id"],
+        ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_key", "task_id", "claim_id_b"],
+        ["claims.tenant_key", "claims.task_id", "claims.claim_id"],
+        ondelete="RESTRICT",
+    ),
 )

@@ -2,10 +2,19 @@
 
 在修改本项目前，先阅读：
 
+- `docs/README.md`，按其中的权威性与阅读路线定位当前文档。
+- `docs/governance/document-lifecycle.md`，涉及新增、迁移、归档或删除文档时遵守其生命周期和 Evidence path/hash 规则。
+- 涉及跨层架构或外部能力融合时，读取 `docs/architecture/system-overview.md` 与 `docs/governance/external-capability-integration.md`。
+
 1. `docs/superpowers/specs/2026-08-09-reverse-engineering-skill-factory-design.md`
-2. `docs/superpowers/specs/2026-07-29-automated-gtm-agent-design.md`
-3. 当前阶段对应的 `docs/superpowers/plans/2026-07-29-gtm-agent-*.md`
-4. 已完成阶段对应的 `docs/evaluation/*-acceptance.md`，确认门禁证据与未覆盖范围
+2. 涉及 M0 preflight、RPC 或 process cleanup 时，读取 `docs/superpowers/specs/2026-08-10-project-preflight-rpc-design.md`
+3. `docs/superpowers/plans/2026-08-09-reverse-engineering-program-roadmap.md`
+4. 当前 M0/M1-A 子阶段对应的 `docs/superpowers/plans/2026-08-09-reverse-engineering-m*.md`
+5. `docs/evaluation/project-status.json` 与 `docs/evaluation/status-register.md`
+6. `docs/operations/development-verification.md`
+7. `docs/superpowers/specs/2026-07-29-automated-gtm-agent-design.md`
+8. 当前 GTM 阶段对应的 `docs/superpowers/plans/2026-07-29-gtm-agent-*.md`
+9. 已完成阶段对应的 `docs/evaluation/*-acceptance.md`，确认门禁证据与未覆盖范围
 
 实施顺序固定为 Foundation → Knowledge QA → Deep Research → Report and Pilot。后一阶段只有在前一阶段 Acceptance 全部通过并保留验证证据后才能开始。
 
@@ -14,7 +23,7 @@
 项目级约束：
 
 - 所有 shell 命令以 `rtk` 开头。
-- 不使用 worktree；本地 Git 已由用户明确授权初始化为无 commit 的 `main`。未经用户进一步明确要求，不 commit 或 push。
+- 不使用 worktree；当前审计 baseline 是 `main` 上的 `5d1b0ff chore: establish project baseline`。未经用户进一步明确要求，不 commit 或 push。
 - 跨模块接口以设计规格和 Foundation 计划中的 canonical Pydantic/Protocol 为准，不创建重复的近似类型。
 - `app/reverse/*`、`docs/reverse_engineering/*` 与 `docs/evaluation/2026-08-09-report-pilot-acceptance.md` 作为首次基线中的未验收草稿保留；在 M1-A/M1-B 按新设计规格重新验证前，不得把它们当作 canonical contract、已发布 Skill 或 Report/Pilot Acceptance。
 - PostgreSQL 是 Task、权限、Evidence、Claim、Report 与预算状态的唯一事实来源。
@@ -49,4 +58,5 @@
 - work item 终态与同 attempt worker-run 终态必须同事务收敛，推进新 attempt 前所有旧 attempt worker-run 都必须已结束。stage/work/outbox 的 lease liveness、publisher claim/completion、retry availability 与 stage replay due 使用 PostgreSQL `statement_timestamp()`；不能用应用 fake future 绕过数据库 fence。离线 embedded `solo` worker 不等于 prefork `SIGKILL`、生产 broker durability 或多节点故障验收。
 - runtime Celery kwargs 只携带 `stage_run_id` 或 `work_item_id`，header 只允许 trace/correlation context；禁止在 stage/work delivery header 复制 `tenant_key`、`outbox_event_id` 或正文。reconciler 必须在 SQL `LIMIT` 前过滤 terminal、不可执行和 DB-live lease，避免历史 backlog 饥饿 actionable row。
 - `0011`–`0015` 是对旧 stamp 和漂移 schema 的前向安全纠正；`0015` 恢复 work hash/global ID guards、logical dispatch unique index、deferred work/worker pair guard、outbox DB-clock guard 与五张 runtime 表的 exact ACL。duplicate dispatch、非法 hash/ID 或不一致 worker pair 的 preflight 失败时保留原 stamp/业务行供人工处置。生产 migration 必须由独立 non-superuser LOGIN migrator 执行并先 drain worker；本地 owner `SET ROLE gtm_agent_app` 只证明权限 contract，不是生产身份验收。
+- `.ua/knowledge-graph.json` 是可再生的本地理解产物，不是 canonical Capability Graph、状态事实源或 Acceptance Evidence；不得用它升级任何 implementation/verification 状态。
 - 若代码、架构、测试方式与设计规格或计划不一致，先更新相应长期文档并说明原因，不得静默漂移。

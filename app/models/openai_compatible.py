@@ -8,16 +8,26 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from time import perf_counter
 from typing import Any, Literal, TypeVar, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from pydantic import SecretStr, ValidationError
 
-from app.core.types import ContractModel
+from app.core.types import ContractModel, SHA256Hex
 from app.models.audit import ModelInvocationAudit, ModelInvocationAuditSink
-from app.models.contracts import ModelRequest, ModelRunRecord
+from app.models.contracts import (
+    ModelRequest,
+    ModelRunRecord,
+    TypedModelOutputRecord,
+    canonical_typed_model_output,
+)
 from app.models.embedding import EmbeddingRequest, EmbeddingResponse
-from app.models.gateway import ModelGatewayFailure
+from app.models.gateway import (
+    ModelGatewayFailure,
+    StructuredOutputValidator,
+    TypedModelOutputReplay,
+    WorkerModelBudgetAuthority,
+)
 
 OutputT = TypeVar("OutputT", bound=ContractModel)
 _MILLION = Decimal(1_000_000)
@@ -67,9 +77,7 @@ def _cost(
     input_rate: Decimal,
     output_rate: Decimal,
 ) -> Decimal:
-    return (
-        Decimal(input_tokens) * input_rate + Decimal(output_tokens) * output_rate
-    ) / _MILLION
+    return (Decimal(input_tokens) * input_rate + Decimal(output_tokens) * output_rate) / _MILLION
 
 
 class _AuditRecorder:
@@ -103,6 +111,10 @@ class _AuditRecorder:
         started_at: datetime,
         started_counter: float,
         safe_error_code: str | None,
+        execution_spec_hash: SHA256Hex | None = None,
+        budget_reservation_id: UUID | None = None,
+        prompt_hash: SHA256Hex | None = None,
+        typed_output: TypedModelOutputRecord | None = None,
     ) -> None:
         finished_at = datetime.now(UTC)
         latency_ms = max(0, int((perf_counter() - started_counter) * 1_000))
@@ -135,6 +147,10 @@ class _AuditRecorder:
                 latency_ms=latency_ms,
                 structured_output_valid=valid,
                 safe_error_code=safe_error_code,
+                execution_spec_hash=execution_spec_hash,
+                budget_reservation_id=budget_reservation_id,
+                prompt_hash=prompt_hash,
+                typed_output=typed_output,
             )
         )
 
@@ -149,6 +165,8 @@ class OpenAICompatibleModelGateway:
         input_cost_per_million_usd: Decimal,
         output_cost_per_million_usd: Decimal,
         audit_sink: ModelInvocationAuditSink,
+        typed_output_replay: TypedModelOutputReplay | None = None,
+        budget_authority: WorkerModelBudgetAuthority | None = None,
         timeout_seconds: float = 30.0,
     ) -> None:
         if input_cost_per_million_usd < 0 or output_cost_per_million_usd < 0:
@@ -160,19 +178,51 @@ class OpenAICompatibleModelGateway:
         self._input_rate = input_cost_per_million_usd
         self._output_rate = output_cost_per_million_usd
         self._audit = _AuditRecorder(provider=provider, audit_sink=audit_sink)
+        self._typed_output_replay = typed_output_replay
+        self._budget_authority = budget_authority
         self._timeout_seconds = timeout_seconds
 
     async def generate_structured(
         self,
         request: ModelRequest,
         output_type: type[OutputT],
+        *,
+        execution_spec_hash: SHA256Hex | None = None,
+        context_validator: StructuredOutputValidator[OutputT] | None = None,
     ) -> OutputT:
         if not issubclass(output_type, ContractModel):
             raise TypeError("structured output type must inherit ContractModel")
+        if execution_spec_hash is not None and (
+            request.input_hash is None or request.output_schema_version is None
+        ):
+            raise ModelGatewayError("MODEL_TYPED_IDENTITY_REQUIRED")
+        if self._typed_output_replay is not None:
+            replay = await self._typed_output_replay.load(
+                request,
+                output_type,
+                execution_spec_hash=execution_spec_hash,
+                context_validator=context_validator,
+            )
+            if replay is not None:
+                return replay
+        budget_reservation_id: UUID | None = None
+        if execution_spec_hash is not None and self._budget_authority is None:
+            raise ModelGatewayError("MODEL_BUDGET_AUTHORITY_REQUIRED")
+        if self._budget_authority is not None:
+            if execution_spec_hash is None:
+                raise ModelGatewayError("MODEL_BUDGET_BINDING_REQUIRED")
+            try:
+                budget_reservation_id = await self._budget_authority.reserve_worker_model(
+                    request,
+                    execution_spec_hash=execution_spec_hash,
+                )
+            except ModelGatewayFailure as error:
+                raise ModelGatewayError(error.safe_error_code) from None
         started_at = datetime.now(UTC)
         started_counter = perf_counter()
         prompt = request.prompt.get_secret_value()
-        input_hash = _sha256(prompt.encode("utf-8"))
+        prompt_hash = _sha256(prompt.encode("utf-8"))
+        input_hash = request.input_hash or _sha256(prompt.encode("utf-8"))
         input_tokens = 0
         output_tokens = 0
         cost_usd = Decimal(0)
@@ -241,8 +291,22 @@ class OpenAICompatibleModelGateway:
                     raise ValueError("model refusal is not structured output")
                 content = _required_string(message, "content")
                 result = output_type.model_validate_json(content)
-                output_hash = _sha256(
-                    result.model_dump_json().encode("utf-8")
+                if context_validator is not None:
+                    result = context_validator(result)
+                    if not isinstance(result, output_type):
+                        raise TypeError("context validator returned the wrong output type")
+                typed_output = (
+                    canonical_typed_model_output(
+                        result,
+                        schema_version=request.output_schema_version,
+                    )
+                    if request.output_schema_version is not None
+                    else None
+                )
+                output_hash = (
+                    typed_output.output_hash
+                    if typed_output is not None
+                    else _sha256(result.model_dump_json().encode("utf-8"))
                 )
             except ModelGatewayError:
                 raise
@@ -265,6 +329,10 @@ class OpenAICompatibleModelGateway:
                 started_at=started_at,
                 started_counter=started_counter,
                 safe_error_code=None,
+                execution_spec_hash=execution_spec_hash,
+                budget_reservation_id=budget_reservation_id,
+                prompt_hash=prompt_hash,
+                typed_output=typed_output,
             )
             return result
         except ModelGatewayError as error:
@@ -285,6 +353,9 @@ class OpenAICompatibleModelGateway:
                 started_at=started_at,
                 started_counter=started_counter,
                 safe_error_code=error.safe_error_code,
+                execution_spec_hash=execution_spec_hash,
+                budget_reservation_id=budget_reservation_id,
+                prompt_hash=prompt_hash,
             )
             raise
 
@@ -379,9 +450,7 @@ class OpenAICompatibleEmbeddingGateway:
                         raise ValueError("embedding vector must be a list")
                     vector: list[float] = []
                     for raw_value in raw_vector:
-                        if not isinstance(raw_value, (int, float)) or isinstance(
-                            raw_value, bool
-                        ):
+                        if not isinstance(raw_value, (int, float)) or isinstance(raw_value, bool):
                             raise ValueError("embedding vector value must be numeric")
                         value = float(raw_value)
                         if not math.isfinite(value):

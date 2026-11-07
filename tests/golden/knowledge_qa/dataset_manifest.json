@@ -15,23 +15,27 @@
     "conversations": 12,
     "conversation_turns": 48
   },
-  "fixture_files": {
+  "observation_files": {
     "tests/golden/fixtures/golden_questions.json": "b436ec6b44130f38bf3f7a142ce724da08e0ed05c0c9b95bf8250615453410fd",
     "tests/golden/knowledge_qa/acl_matrix.jsonl": "9567e1fca231e930b0a9035741e238a827e8668659d9241cf0272c027de607be",
     "tests/golden/knowledge_qa/acl_transitions.jsonl": "90ef46ca932ae8f7f04d0760e05497acab3ca4fc2c8932c6b5df4e9121ca7512",
     "tests/golden/knowledge_qa/citation_labels.jsonl": "33149d9f1528489f5c61a26dcdc0a44271f5a6bcfd2b9243fdb6aa2641185888",
     "tests/golden/knowledge_qa/conversations.jsonl": "1b6695582359f2cd57ea8698917ef443f10fa903d82fad6f0fe65c1f0350f3f5",
-    "tests/golden/knowledge_qa/gate_results.json": "b7fbaa3566a0fcd90219698872954fbad7ba9d9920c7bc7997ffa79d65a44eda",
     "tests/golden/knowledge_qa/metadata.json": "4d0a84a09c66de1b12fb007a43920ed4080fdd8fb366f14649a30a44365accfd",
     "tests/golden/knowledge_qa/relevance.jsonl": "a502cd1bec5579796d65d48f7302b8eb10f7e8cea51a1caaf75815a8a0878255",
     "tests/golden/knowledge_qa/resources/catalog.jsonl": "f24f0d95029d9573ef48d53a87503e58a10ca397bcc6e687c41aef01590c74cc"
   },
   "evaluator_files": {
-    "app/evaluation/contracts.py": "5eb917b3df8d0eeef1571a7f4977c3107e003f51e9718c6d8a1d0eb2ae8e86ad",
-    "app/evaluation/knowledge_qa.py": "8d03e4fd2ac90207956d11370edb5776fd59393507d1b241d1eff41766e10c6c",
-    "tests/golden/test_knowledge_qa_gates.py": "03eee3efe9ab4270488efd10cfea7315bb6512f08f177a3ee52a44b024b137f5"
+    "app/evaluation/contracts.py": "f026dac61b06cb53a3a4ed26518cb4fcfe8d75eddbbca236a5a55dad4061970b",
+    "app/evaluation/gates.py": "71f7f3fb075bb9182d9016bbb07a4d0d465b8bfdad229575066d317262eb0a92",
+    "app/evaluation/knowledge_qa.py": "4a56a45b17545144d5a2ef5d609cd2798f4f13c6c7fe9f2e5d96e26032ccf07a",
+    "app/evaluation/knowledge_qa_replay.py": "5f5900065c33faa59194760d9cc216932a9f97caff3a7e4816b21aa820492468"
   },
-  "source_tree_sha256": "679add1bd3b5fe186d7811511e31128f5c3d351a458bf3dc15f8a216b83af599",
+  "legacy_result_files": {
+    "tests/golden/knowledge_qa/gate_results.json": "b7fbaa3566a0fcd90219698872954fbad7ba9d9920c7bc7997ffa79d65a44eda",
+    "tests/golden/knowledge_qa/evaluation_output.json": "8ab255e48eda9efb8a0d40bc0c5c14d4406496a7a23957042f30350441355e48"
+  },
+  "source_tree_sha256": "0a3aa59e8f814b5511c7b9510f4b7cbb51aae2df3869a526aa661a5265b56d88",
   "limitations": [
     "No human annotation approval is represented by this manifest.",
     "No real Feishu permission or document API response is represented.",

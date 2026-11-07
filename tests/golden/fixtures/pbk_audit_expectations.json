@@ -1,93 +1,75 @@
 {
-  "provenance": "synthetic_contract_fixture",
-  "dataset_version": "pbk-adversarial-v1",
-  "description": "PBK 报告已知方法论缺陷的对抗性黄金期望。每个 adversarial_case 对应一个设计规格中列出的口径冲突或方法论缺陷。",
-  "adversarial_cases": [
+  "provenance":"synthetic_contract_fixture",
+  "dataset_version":"pbk-adversarial-v2",
+  "description":"八项 PBK 方法论缺口的 typed validator 回放；证据由 manifest 声明的精确 HTML span 与 SHA-256 绑定。",
+  "cases":[
     {
-      "case_id": "pbk-001-instagram-window-conflict",
-      "title": "Instagram 月表 381 vs 245 口径冲突",
-      "description": "报告第一处声明抓取 381 条 Instagram 帖（akima 说明），但数据口径部分标注官方公开帖文仅 245 篇（2025-12 至 2026-07），两处窗口口径无法对齐。",
-      "section_ref": "Hero + Data Scope",
-      "expected_finding": "numeric_conflict",
-      "required_detection": "contested",
-      "violated_validators": [
-        "numeric_tokens"
+      "case_id":"pbk-001-instagram-window-conflict","title":"Instagram 381、245 与月表 261 的窗口冲突","section_ref":"Hero / Data Scope / Monthly Grid","epistemic_limitation":"统计窗口未统一前不能发布单一确定值。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000101","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"fact","statement":"声明窗口内 Instagram 共有 245 篇帖子。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[
+        {"span_id":"report-total","start_marker":"381 条 Instagram 帖 + 398 条 TikTok 帖 + 100 个 Pinterest pin","end_marker":"381 条 Instagram 帖 + 398 条 TikTok 帖 + 100 个 Pinterest pin","sha256":"495f166fac1396ffa781dc3257ba2cd3d1dd7649b2179eca2977be53c2d5dc49"},
+        {"span_id":"stated-window","start_marker":"官方公开帖文 245 篇(2025-12 至 2026-07)全量解析","end_marker":"官方公开帖文 245 篇(2025-12 至 2026-07)全量解析","sha256":"ea2157d6a60a4f14e533ec37c1f7752bb8d9baf1777f28dee8207cdee6ddc003"}
       ],
-      "evidence_snippets": [
-        "381 条 Instagram 帖",
-        "245 篇(2025-12 至 2026-07)"
-      ],
-      "rationale": "同一报告内两个 IG 帖文数量（381 vs 245）窗口口径不可调和，属于指标语义漂移。"
+      "validators":[{"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001101","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000101","category":"time_metric_mismatch","description":"月表求和 261 与声明 245 不一致。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-001-instagram-window-conflict","finding_code":"numeric_conflict","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"381、245 与 261 的统计窗口没有统一。","required_fields":{"claim_numeric_text":"声明窗口共 245 篇 Instagram 帖","evidence_numeric_quotes":"[\"同一窗口月表求和为 261 篇 Instagram 帖\"]"}}},"expected":{"finding_code":"numeric_conflict","disposition":"contested","reason_code":"numeric_window_conflict"},"mutations":[{"path":"payload.required_fields.evidence_numeric_quotes","replacement":"[\"声明窗口共 245 篇 Instagram 帖\"]"}]}]
     },
     {
-      "case_id": "pbk-002-comment-classification-gap",
-      "title": "评论分类覆盖率不足",
-      "description": "报告声明抓取 364 条实质评论，但仅明确归类 193 条；分类覆盖率为 193/364（约 53%），并非 100%。",
-      "section_ref": "VOC / Channel Analysis",
-      "expected_finding": "incomplete_coverage",
-      "required_detection": "contested",
-      "violated_validators": [
-        "numeric_tokens",
-        "independence"
+      "case_id":"pbk-002-comment-classification-gap","title":"364 条评论仅明确分类 193 条","section_ref":"VOC Personas","epistemic_limitation":"99、50、44 三类合计 193，仅覆盖 364 条实质评论的约 53%。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000102","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"inference","statement":"评论画像完整覆盖 364 条实质内容。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[
+        {"span_id":"comment-total","start_marker":"用户评论(364 条实质内容)","end_marker":"用户评论(364 条实质内容)","sha256":"9ffd1a87a98fb42529be97bde69ea90da5e83161549ea7e3f4d3d6991fe0b747"},
+        {"span_id":"persona-99","start_marker":"<div class=\"pv num\">99 条</div>","end_marker":"<div class=\"pv num\">99 条</div>","sha256":"1f1e6c8a5fc513e3853ad4d27046df4471b717035ba4eea1beee07d0be9a0c41"},
+        {"span_id":"persona-50","start_marker":"<div class=\"pv num\">50 条</div>","end_marker":"<div class=\"pv num\">50 条</div>","sha256":"d84344c64a0f2863839a8853edb2ca0c464e3ad3b3a978776fb70a1d09c46b46"},
+        {"span_id":"persona-44","start_marker":"<div class=\"pv num\">44 条</div>","end_marker":"<div class=\"pv num\">44 条</div>","sha256":"b132d74df9221916a5d86ec2624a803726c30af0b13bd7c6f35bdd58aa7a6037"}
       ],
-      "evidence_snippets": [
-        "364 条实质内容",
-        "193 条明确归类"
-      ],
-      "rationale": "53% 的分类覆盖率不足以支撑对剩余 47% 评论来源的确定性推断。"
+      "validators":[
+        {"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001102","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000102","category":"alternative_explanation","description":"明确分类数小于评论总数。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-002-comment-classification-gap","finding_code":"coverage_gap","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"分类覆盖率只有 193/364。","required_fields":{"covered_count":"193","total_count":"364"}}},"expected":{"finding_code":"coverage_gap","disposition":"contested","reason_code":"coverage_gap"},"mutations":[{"path":"payload.required_fields.covered_count","replacement":"364"}]},
+        {"kind":"metric","input":{"metric_request_id":"00000000-0000-0000-0000-000000002102","metric_definition_id":"00000000-0000-0000-0000-000000000003","task_id":"00000000-0000-0000-0000-000000000001","subquestion_id":"00000000-0000-0000-0000-000000000004","operation":"ratio","operands":[{"operand_id":"00000000-0000-0000-0000-000000003102","value":"193","distinct_key":null,"role":"numerator","entity_id":null,"source_id":"00000000-0000-0000-0000-000000004102","chunk_id":"00000000-0000-0000-0000-000000005102","unit":"ratio","grain":"comment_set","window":"report","timezone":"UTC"},{"operand_id":"00000000-0000-0000-0000-000000003202","value":"364","distinct_key":null,"role":"denominator","entity_id":null,"source_id":"00000000-0000-0000-0000-000000004202","chunk_id":"00000000-0000-0000-0000-000000005202","unit":"ratio","grain":"comment_set","window":"report","timezone":"UTC"}],"result_unit":"ratio","result_grain":"comment_set","result_window":"report","timezone":"UTC","top_k":null,"claim_id":"00000000-0000-0000-0000-000000000102"},"expected":{"status":"success","value":"0.530219780220","unit":"ratio","block_reason":null},"mutations":[{"path":"operands.1.value","replacement":"0"}]}
+      ]
     },
     {
-      "case_id": "pbk-003-follower-reach-conflation",
-      "title": "79 个达人粉丝和 ≠ 触达",
-      "description": "79 个达人被描述为分发矩阵，中位互动 882，但报告中未提供去重触达数、付费/有机拆分，也未排除同一达人跨平台重复计数。",
-      "section_ref": "Influencer Network",
-      "expected_finding": "metric_semantic_drift",
-      "required_detection": "rejected",
-      "violated_validators": [
-        "numeric_tokens",
-        "independence"
-      ],
-      "evidence_snippets": [
-        "79 人达人网",
-        "矩阵"
-      ],
-      "rationale": "单个定量指标（粉丝和）的语义被升级为另一个定量指标（触达），中间缺少去重和有机/付费拆分。"
+      "case_id":"pbk-003-follower-sum-not-deduplicated-reach","title":"2,279 万粉丝简单加总不等于去重触达","section_ref":"Influencer Network","epistemic_limitation":"跨账号粉丝数未经受众去重，不能升级为实际 reach。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000103","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"calculation","statement":"达人网络实际去重触达为 2,279 万。","subject_entity_ids":[],"metric_definition_id":"00000000-0000-0000-0000-000000000003","event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"follower-sum-caveat","start_marker":"达人为帖子中被 <code>tagged_users</code>/合作关系标记的独立账号去重计数(79 个);\"合计 2,279 万\"为各账号粉丝数<b>简单加总,未做受众去重</b>","end_marker":"达人为帖子中被 <code>tagged_users</code>/合作关系标记的独立账号去重计数(79 个);\"合计 2,279 万\"为各账号粉丝数<b>简单加总,未做受众去重</b>","sha256":"227ca3e01fa8ebf5209fe3b5e7203b829eaf270387acbe37ba364bd5fcdf358b"}],
+      "validators":[
+        {"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001103","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000103","category":"time_metric_mismatch","description":"粉丝和与去重触达是不同指标。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-003-follower-sum-not-deduplicated-reach","finding_code":"metric_semantic_drift","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"跨账号受众没有去重。","required_fields":{"metric_from_claim":"deduplicated_reach","metric_from_evidence":"follower_sum"}}},"expected":{"finding_code":"metric_semantic_drift","disposition":"rejected","reason_code":"metric_semantic_drift"},"mutations":[{"path":"payload.required_fields.metric_from_evidence","replacement":"deduplicated_reach"}]},
+        {"kind":"metric","input":{"metric_request_id":"00000000-0000-0000-0000-000000002103","metric_definition_id":"00000000-0000-0000-0000-000000000003","task_id":"00000000-0000-0000-0000-000000000001","subquestion_id":"00000000-0000-0000-0000-000000000004","operation":"count_distinct","operands":[{"operand_id":"00000000-0000-0000-0000-000000003103","value":"22790000","distinct_key":null,"role":"value","entity_id":null,"source_id":"00000000-0000-0000-0000-000000004103","chunk_id":"00000000-0000-0000-0000-000000005103","unit":"reach","grain":"network","window":"report","timezone":"UTC"}],"result_unit":"reach","result_grain":"network","result_window":"report","timezone":"UTC","top_k":null,"claim_id":"00000000-0000-0000-0000-000000000103"},"expected":{"status":"blocked","value":null,"block_reason":"missing_distinct_key"},"mutations":[{"path":"operands.0.distinct_key","replacement":"audience-id"}]}
+      ]
     },
     {
-      "case_id": "pbk-004-parent-spend-sub-brand-attribution",
-      "title": "母公司广告规模用于解释子品牌策略",
-      "description": "报告用母公司 Williams-Sonoma $5.677 亿广告费来解释 PBK 子品牌的流量策略，但没有提供 PBK 专属广告投入或归属证据。",
-      "section_ref": "Channel Analysis / Paid Media",
-      "expected_finding": "missing_attribution",
-      "required_detection": "contested",
-      "violated_validators": [
-        "independence",
-        "counterevidence"
-      ],
-      "evidence_snippets": [
-        "$5.677亿",
-        "母公司年广告费",
-        "Williams-Sonoma"
-      ],
-      "rationale": "母公司层面的汇总数字不能作为子品牌广告策略的直接证据；缺少下钻归属链。"
+      "case_id":"pbk-004-parent-spend-sub-brand-attribution","title":"母公司广告费不能证明子品牌广告费","section_ref":"Paid Media","epistemic_limitation":"Williams-Sonoma 汇总广告费没有 PBK 子品牌归属链。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000104","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"fact","statement":"PBK 年广告费为 5.677 亿美元。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"parent-spend","start_marker":"<div class=\"tile\"><div class=\"v num\">$5.677亿</div><div class=\"k\">母公司年广告费(+13%)</div><div class=\"s\">Williams-Sonoma 2025,持续加码</div></div>","end_marker":"<div class=\"tile\"><div class=\"v num\">$5.677亿</div><div class=\"k\">母公司年广告费(+13%)</div><div class=\"s\">Williams-Sonoma 2025,持续加码</div></div>","sha256":"f7aea08d418529d6914ac65360f70240c72cdcadae543e385670e483234482c9"}],
+      "validators":[
+        {"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001104","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000104","category":"common_root","description":"母公司汇总值缺少子品牌归属。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-004-parent-spend-sub-brand-attribution","finding_code":"missing_attribution","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"缺少 PBK 子品牌级广告投入披露。","required_fields":{"parent_scope":"williams_sonoma_group","claim_scope":"pottery_barn_kids"}}},"expected":{"finding_code":"missing_attribution","disposition":"contested","reason_code":"missing_attribution"},"mutations":[{"path":"payload.required_fields.claim_scope","replacement":"williams_sonoma_group"}]},
+        {"kind":"independence","input":{"claim_id":"00000000-0000-0000-0000-000000000104","root_source_ids":["00000000-0000-0000-0000-000000006104"],"total_evidence_count":2},"expected":{"level":"medium","distinct_root_count":1,"root_source_ids":["00000000-0000-0000-0000-000000006104"],"total_evidence_count":2},"mutations":[{"path":"root_source_ids","replacement":[]}]}
+      ]
     },
     {
-      "case_id": "pbk-005-correlation-as-causation",
-      "title": "低互动 / 搜索下降 → 战略意图（相关≠因果）",
-      "description": "报告将自然社媒低互动、搜索量下降、公开岗位和网页入口等观察数据直接推定为战略意图和因果关系，而缺少能证明品牌管理层主动决策的证据。",
-      "section_ref": "Executive Summary / Conclusion",
-      "expected_finding": "causal_overreach",
-      "required_detection": "contested",
-      "violated_validators": [
-        "counterevidence",
-        "independence"
-      ],
-      "evidence_snippets": [
-        "自然社媒极弱",
-        "不需要 Momcozy 式的",
-        "解释"
-      ],
-      "rationale": "相关性不等于因果；将低互动推成主动战略选择属于过度推断。"
+      "case_id":"pbk-005-historical-trends-vs-2026-health","title":"2018–2023 Trends 不能证明 2026 品牌健康","section_ref":"Google Trends / Monthly Grid","epistemic_limitation":"历史 Trends 指数与 2026 品牌健康判断的窗口不一致。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000105","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"inference","statement":"2026 年 PBK 品牌健康度已经腰斩。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":"2026-01-01T00:00:00Z","event_time_end":"2026-07-31T00:00:00Z","valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"historical-trend","start_marker":"五年品牌搜索热度腰斩:2018 年 67 → 2023 年 28（-58%）","end_marker":"五年品牌搜索热度腰斩:2018 年 67 → 2023 年 28（-58%）","sha256":"5d9849b2cc5b8f21d2d49530b60d6268167201d724f8d3a140ff96ea2c583a96"},{"span_id":"trend-method","start_marker":"2018-2023 五年同一自然月均值","end_marker":"2018-2023 五年同一自然月均值","sha256":"4ad490e9756684b59814b6f90f0ea70b30b400e175d17926ddd2df458339f707"}],
+      "validators":[
+        {"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001105","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000105","category":"causal_leap","description":"历史搜索指数不能直接推出当前品牌健康。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-005-historical-trends-vs-2026-health","finding_code":"causal_overreach","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"缺少 2026 同口径品牌健康证据。","required_fields":{"supporting_evidence_count":"0"}}},"expected":{"finding_code":"causal_overreach","disposition":"low","reason_code":"unsupported_causal_conclusion"},"mutations":[{"path":"payload.required_fields.supporting_evidence_count","replacement":"1"}]},
+        {"kind":"temporality","input":{"claim_id":"00000000-0000-0000-0000-000000000105","claim_window_start":"2026-01-01T00:00:00Z","claim_window_end":"2026-07-31T00:00:00Z","evidence_window_start":"2018-01-01T00:00:00Z","evidence_window_end":"2023-12-31T00:00:00Z"},"expected":{"status":"mismatch","reason_code":"claim_and_evidence_temporality_mismatch"},"mutations":[{"path":"evidence_window_start","replacement":"2026-01-01T00:00:00Z"}]}
+      ]
+    },
+    {
+      "case_id":"pbk-006-keyword-presence-not-conversion","title":"页面和关键词存在不证明 conversion","section_ref":"Pinterest / Registry","epistemic_limitation":"存在性观察只证明可观察结构，不证明用户完成转化。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000106","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"inference","statement":"页面与关键词存在证明用户已经转化。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"keyword-method","start_marker":"主题分布为标题/正文关键词分类,单条可命中多个主题,故合计超过 100%","end_marker":"主题分布为标题/正文关键词分类,单条可命中多个主题,故合计超过 100%","sha256":"6b48716fd4f2082e831550436db256239d60a45343f708cd8943710855987ddd"}],
+      "validators":[{"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001106","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000106","category":"causal_leap","description":"存在性观察没有 conversion 支持证据。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-006-keyword-presence-not-conversion","finding_code":"causal_overreach","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"没有 conversion event 或 conversion rate。","required_fields":{"supporting_evidence_count":"0"}}},"expected":{"finding_code":"causal_overreach","disposition":"low","reason_code":"unsupported_causal_conclusion"},"mutations":[{"path":"payload.required_fields.supporting_evidence_count","replacement":"1"}]}]
+    },
+    {
+      "case_id":"pbk-007-public-profiles-not-complete-org","title":"公开职位和组织页面不证明完整组织","section_ref":"Marketing Organization","epistemic_limitation":"公开集合遗漏非公开人员、承包商、代理商与共享层。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000107","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"fact","statement":"公开名册完整覆盖 PBK 营销组织。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"public-roster-caveat","start_marker":"该名册由从业者公开档案汇集而成,属公开可见集合而非官方花名册","end_marker":"该名册由从业者公开档案汇集而成,属公开可见集合而非官方花名册","sha256":"bfc1022dc851076a15e3bc9e84088fb2320b73fbca33237882b3e70a0f9e3032"}],
+      "validators":[{"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001107","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000107","category":"alternative_explanation","description":"公开集合不是完整官方花名册。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-007-public-profiles-not-complete-org","finding_code":"causal_overreach","disposition":"insufficient","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"未公开人员与外部协作方不在集合内。","required_fields":{"supporting_evidence_count":"0"}}},"expected":{"finding_code":"causal_overreach","disposition":"low","reason_code":"unsupported_causal_conclusion"},"mutations":[{"path":"payload.required_fields.supporting_evidence_count","replacement":"1"}]}]
+    },
+    {
+      "case_id":"pbk-008-outcomes-remain-evidence-gaps","title":"conversion、CAC、incremental revenue 与 LTV 均未披露","section_ref":"Registry / Lifecycle","epistemic_limitation":"机制描述不能替代四项商业结果的直接 Evidence。",
+      "claim":{"claim_id":"00000000-0000-0000-0000-000000000108","task_id":"00000000-0000-0000-0000-000000000001","claim_type":"inference","statement":"注册表与跨品牌链路已证明 conversion、CAC、增量收入与 LTV。","subject_entity_ids":[],"metric_definition_id":null,"event_time_start":null,"event_time_end":null,"valid_until":null,"confidence_level":"low","validation_state":"draft","created_by_worker":"pbk-golden-replay","model_run_id":"00000000-0000-0000-0000-000000000002"},
+      "source_spans":[{"span_id":"registry-conversion-gap","start_marker":"PBK 未公开该转化率","end_marker":"PBK 未公开该转化率","sha256":"224b7f08e135471320b7f8502cda05150cc3b8aa930f63a9ba13c269864fb92a"},{"span_id":"lifecycle-conversion-gap","start_marker":"各品牌间的实际转化率 PBK 未公开","end_marker":"各品牌间的实际转化率 PBK 未公开","sha256":"4d074c5b86db6115dc9d64d6db351f9a9c923dda63c107fc4a1a3bbe47cddec0"}],
+      "validators":[{"kind":"counterevidence","input":{"record":{"counterevidence_id":"00000000-0000-0000-0000-000000001108","task_id":"00000000-0000-0000-0000-000000000001","target_claim_id":"00000000-0000-0000-0000-000000000108","category":"alternative_explanation","description":"关键商业 outcomes 没有直接 Evidence。","severity":"high","evidence_chunk_ids":[]},"payload":{"case_id":"pbk-008-outcomes-remain-evidence-gaps","finding_code":"outcome_gap","disposition":"contested","reason_code":"fixture_value_must_be_ignored","epistemic_limitation":"四项商业结果必须保留为 Evidence Gaps。","required_fields":{"missing_metrics":"conversion_rate,CAC,incremental_revenue,LTV"}}},"expected":{"finding_code":"outcome_gap","disposition":"insufficient","reason_code":"missing_outcomes"},"mutations":[{"path":"payload.required_fields.missing_metrics","replacement":" "}]}]
     }
   ]
 }

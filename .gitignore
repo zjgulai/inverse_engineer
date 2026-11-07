@@ -1,6 +1,7 @@
 .env
 .DS_Store
 .omo/
+.ua/
 .superpowers/
 .venv/
 .pytest_cache/

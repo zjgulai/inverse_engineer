@@ -112,8 +112,11 @@ def _claim() -> ReportClaim:
         claim=ClaimRecord(
             claim_id=UUID("00000000-0000-4000-8000-000000000500"),
             task_id=UUID("00000000-0000-4000-8000-000000000002"),
-            claim_type=ClaimType.INFERENCE,
-            statement="Contested inference should show both evidence and counter evidence blocks when present.",
+            claim_type=ClaimType.RECOMMENDATION,
+            statement=(
+                "Contested inference should show both evidence and counter evidence "
+                "blocks when present."
+            ),
             subject_entity_ids=[],
             metric_definition_id=UUID("00000000-0000-4000-8000-000000000810"),
             event_time_start=_dt("2026-07-10T00:00:00+00:00"),
@@ -172,6 +175,7 @@ def _bundle() -> ReportBundle:
         recommendations=(
             ReportRecommendation(
                 recommendation_id=UUID("00000000-0000-4000-8000-000000000501"),
+                claim_id=claim.claim.claim_id,
                 hypothesis="A/B test hypothesis",
                 owner="Growth PM",
                 input_conditions="Clear channel trend",
@@ -184,19 +188,23 @@ def _bundle() -> ReportBundle:
         ),
         evidence_map=(
             ReportEvidence(
+                claim_evidence_id=UUID("00000000-0000-4000-8000-000000000701"),
                 claim_id=claim.claim.claim_id,
                 chunk_id=UUID("00000000-0000-4000-8000-000000000601"),
                 source_id=UUID("00000000-0000-4000-8000-000000000602"),
                 source_revision_id=UUID("00000000-0000-4000-8000-000000000603"),
+                root_source_id=UUID("00000000-0000-4000-8000-000000000711"),
                 source_locator="https://example.test/supporting",
                 locator_span="p12",
                 quote="channel trend observed",
             ),
             ReportEvidence(
+                claim_evidence_id=UUID("00000000-0000-4000-8000-000000000702"),
                 claim_id=claim.claim.claim_id,
                 chunk_id=UUID("00000000-0000-4000-8000-000000000602"),
                 source_id=UUID("00000000-0000-4000-8000-000000000604"),
                 source_revision_id=UUID("00000000-0000-4000-8000-000000000605"),
+                root_source_id=UUID("00000000-0000-4000-8000-000000000712"),
                 source_locator="https://example.test/counter",
                 locator_span="p14",
                 quote="channel decline observed",
@@ -227,7 +235,10 @@ def test_claim_card_renders_full_card_fields() -> None:
     renderer = ReportRenderer()
     rendered = renderer.render(_bundle())
 
-    assert "Contested inference should show both evidence and counter evidence blocks when present." in rendered.html
+    assert (
+        "Contested inference should show both evidence and counter evidence blocks "
+        "when present."
+    ) in rendered.html
     assert "Claim ID" in rendered.html
     assert "medium" in rendered.html
     assert "channel_analysis" in rendered.html
@@ -238,6 +249,8 @@ def test_claim_card_renders_full_card_fields() -> None:
     assert "2026-07-20 00:00:00+00:00" in rendered.html
     assert "2026-07-31 00:00:00+00:00" in rendered.html
     assert "Counter evidence" in rendered.html
+    assert "claim-contested" in rendered.html
+    assert "Contested" in rendered.html
     assert "https://example.test/supporting" in rendered.html
     assert "https://example.test/counter" in rendered.html
     assert "00000000-0000-4000-8000-000000000711" in rendered.html

@@ -136,18 +136,7 @@ def _bundle(
         executive_claim_ids=(claim.claim.claim_id,),
         claims=(claim,),
         recommendations=(),
-        evidence_map=(
-            {
-                "claim_id": claim.claim.claim_id,
-                "chunk_id": uuid4(),
-                "source_id": uuid4(),
-                "source_revision_id": uuid4(),
-                "source_locator": "https://example.test/report",
-                "locator_span": "p1",
-                "quote": "Observed growth from source.",
-                "citation_id": uuid4(),
-            },
-        ),
+        evidence_map=(),
         missing_sources=(
             SourceFailure(
                 source_id=uuid4(),

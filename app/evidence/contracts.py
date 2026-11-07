@@ -1,8 +1,9 @@
 from enum import StrEnum
+from importlib import import_module
 from typing import Self
 from uuid import UUID
 
-from pydantic import model_validator
+from pydantic import ValidationError, model_validator
 
 from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr
 
@@ -35,6 +36,34 @@ class EvidenceRelation(StrEnum):
     CONTRADICTS = "contradicts"
 
 
+class CounterevidenceCategory(StrEnum):
+    COMMON_ROOT = "common_root"
+    ALTERNATIVE_EXPLANATION = "alternative_explanation"
+    CAUSAL_LEAP = "causal_leap"
+    TIME_METRIC_MISMATCH = "time_metric_mismatch"
+    REGULATORY_RISK = "regulatory_risk"
+
+
+def validate_counterevidence_reference(evidence_reference: str) -> None:
+    """Require one protected, finding-specific payload that actually flags."""
+
+    try:
+        validator_module = import_module("app.validation.counterevidence")
+        payload = validator_module.CounterevidencePayload.model_validate_json(
+            evidence_reference
+        )
+        validator_module._assert_required_fields(
+            payload.finding_code,
+            payload.required_fields,
+        )
+        if not validator_module._is_flagged(payload):
+            raise ValueError("counterevidence payload does not flag its finding")
+    except (AttributeError, KeyError, TypeError, ValidationError, ValueError):
+        raise ValueError(
+            "counterevidence record must use a valid JSON evidence_reference"
+        ) from None
+
+
 class MetricDefinition(ContractModel):
     metric_definition_id: UUID
     tenant_key: NonEmptyStr
@@ -50,11 +79,57 @@ class Observation(ContractModel):
     observation_id: UUID
     tenant_key: NonEmptyStr
     task_id: UUID
+    source_id: UUID
+    chunk_id: UUID
     source_revision_id: UUID
     source_locator: NonEmptyStr
     statement: NonEmptyStr
     event_time: AwareUTCDateTime | None
     captured_at: AwareUTCDateTime
+
+
+class EvidenceGap(ContractModel):
+    """A task-scoped evidence requirement that a Worker could not satisfy."""
+
+    gap_id: UUID
+    tenant_key: NonEmptyStr
+    task_id: UUID
+    subquestion_id: UUID
+    description: NonEmptyStr
+    caused_by: NonEmptyStr
+
+
+class Contradiction(ContractModel):
+    """Two task-scoped claims that conflict on an explicit dimension."""
+
+    contradiction_id: UUID
+    tenant_key: NonEmptyStr
+    task_id: UUID
+    subquestion_id: UUID
+    claim_id_a: UUID
+    claim_id_b: UUID
+    dimension: NonEmptyStr
+    detail: str = ""
+
+
+class CounterevidenceRecord(ContractModel):
+    """A typed Red Team review targeting one exact persisted Claim."""
+
+    counterevidence_id: UUID
+    task_id: UUID
+    target_claim_id: UUID
+    category: CounterevidenceCategory
+    description: NonEmptyStr
+    severity: NonEmptyStr
+    evidence_reference: NonEmptyStr
+    evidence_chunk_ids: tuple[UUID, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_exact_evidence_identity(self) -> Self:
+        if len(set(self.evidence_chunk_ids)) != len(self.evidence_chunk_ids):
+            raise ValueError("counterevidence chunk IDs must be unique")
+        validate_counterevidence_reference(self.evidence_reference)
+        return self
 
 
 class ClaimRecord(ContractModel):
