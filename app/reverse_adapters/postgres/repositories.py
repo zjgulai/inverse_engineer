@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,6 +17,8 @@ from app.db.models.reverse import (
     ReverseCase,
     ReverseContractRevision,
     ReverseEvidenceUnit,
+    ReverseMethodologyRevision,
+    ReverseWorkflowRevision,
 )
 from app.reverse_core.artifact.contracts import ArtifactSnapshot
 from app.reverse_core.capability.contracts import CapabilityGraphRevision
@@ -24,6 +27,8 @@ from app.reverse_core.case.contracts import (
     ReverseEngineeringContractRevision,
 )
 from app.reverse_core.evidence.contracts import EvidenceUnit
+from app.reverse_core.methodology.contracts import MethodologyRevision
+from app.reverse_core.workflow.contracts import WorkflowRevision
 
 
 def _payload_sha256(payload: dict[str, object]) -> str:
@@ -175,3 +180,41 @@ class ReverseCaseRepository:
                 )
                 for ordinal, edge in enumerate(graph.edges)
             )
+
+    async def save_improved_plan(
+        self,
+        *,
+        tenant_key: str,
+        case_id: UUID,
+        methodology: MethodologyRevision,
+        workflow: WorkflowRevision,
+    ) -> None:
+        """Append the improved methodology revision and compiled workflow IR."""
+        async with self._session_factory() as session, session.begin():
+            methodology_payload, methodology_hash = _sealed_payload(methodology)
+            session.add(
+                ReverseMethodologyRevision(
+                    tenant_key=tenant_key,
+                    case_id=case_id,
+                    methodology_id=methodology.methodology_id,
+                    revision=methodology.revision,
+                    status=methodology.status.value
+                    if hasattr(methodology.status, "value")
+                    else methodology.status,
+                    payload=methodology_payload,
+                    payload_sha256=methodology_hash,
+                )
+            )
+            await session.flush()
+            workflow_payload, workflow_hash = _sealed_payload(workflow)
+            session.add(
+                ReverseWorkflowRevision(
+                    tenant_key=tenant_key,
+                    case_id=case_id,
+                    workflow_id=workflow.workflow_id,
+                    revision=workflow.revision,
+                    payload=workflow_payload,
+                    payload_sha256=workflow_hash,
+                )
+            )
+            await session.flush()
