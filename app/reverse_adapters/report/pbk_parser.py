@@ -141,6 +141,7 @@ class _PBKReportHTMLParser(HTMLParser):
                     ReportNode(
                         node_ordinal=self._ordinal,
                         node_kind=capture.kind,
+                        tag=capture.tag,
                         raw_html=raw_html,
                         text=text,
                         path=self._path,

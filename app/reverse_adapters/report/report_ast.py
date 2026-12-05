@@ -31,6 +31,7 @@ class ReportNodeKind(StrEnum):
 class ReportNode(ContractModel):
     node_ordinal: int = Field(ge=0)
     node_kind: ReportNodeKind
+    tag: NonEmptyStr
     raw_html: NonEmptyStr
     text: str
     path: NonEmptyStr
