@@ -192,7 +192,7 @@ Task3 runtime：stage registry/lease/outbox 复用，不修改已验收合同）
 预期答案）；评估触发精度、任务完成、方法忠实度、资源路由、失败恢复、安全行为；
 prompt-injection/secret/任意代码/供应链 adversarial 全部 fail closed。
 **RED:** 注入样本引发执行或泄漏先失败。
-**GREEN:** fresh-agent 规定任务完成记录 + 安全套件全绿（B-D4 批准的本地边界内）。
+**GREEN:** fresh-agent 规定任务完成记录 + 安全套件全绿（B-D4 批准的本地边界内）。✅ 已完成（2026-12-05，8 项测试：fresh agent 只读 package + 测试输入完成可运行前缀（平台上下文步骤如实 blocked）、注入文本保持为数据不执行、script 区隔离、package 无 secret、脚本仅 platform/stdlib import、RG3 fail closed、RG5 live verdict）。
 **依赖门:** B8 完成；B-D4 已批准。
 
 ### Task B10: ExpertLesson candidate/verified
