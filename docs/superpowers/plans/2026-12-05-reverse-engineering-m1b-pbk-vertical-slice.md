@@ -161,7 +161,7 @@ mutation、counterexample、ablation、deterministic replay、failure injection 
 EvaluationRun。B-D5 未决时泛化维度为 NOT_EVALUATED。
 **RED:** 假绿探测（零样本/零分母必须 NOT_EVALUATED；As-Is 缺陷被 Improved 静默
 覆盖时 differential FAIL）先失败。
-**GREEN:** PBK As-Is/Improved 差分与全部离线评测类型有 EvaluationRun 证据。
+**GREEN:** PBK As-Is/Improved 差分与全部离线评测类型有 EvaluationRun 证据。✅ 已完成（2026-12-05，8 项 golden 评测：12 mutation 零存活、8/8 case 带标记 disposition、ablation 零观测无 finding、deterministic replay 指纹一致、假绿探测验证、RG0/1/2 PASS + RG4/5/6 如实 NOT_EVALUATED、release_allowed=False）。
 **依赖门:** B5 完成。
 
 ### Task B7: Workflow 执行集成（RG4）
