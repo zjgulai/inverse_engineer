@@ -133,7 +133,7 @@ Modify B2 repository。
 （版本化 JSON 投影）。As-Is 缺陷（golden 8 陷阱）成为带 evidence 的节点缺陷事实。
 **RED:** 无 SourceSpan 的高影响节点写入先失败；inferred-only 高影响节点状态非
 candidate 先失败。
-**GREEN:** As-Is 图构建并持久化 revision。
+**GREEN:** As-Is 图构建并持久化 revision。✅ 已完成（2026-12-05，60 项通过：114 个 heading section 节点、8 个 golden 缺陷绑定 HIGH + failure_modes、跨 section 冲突边、governs 层级边、bundle 单事务持久化 + canonical projection hash）。
 **依赖门:** B3 完成。
 
 ### Task B5: Improved Methodology + Workflow IR
