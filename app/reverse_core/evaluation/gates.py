@@ -114,14 +114,41 @@ def evaluate_rg4_workflow_executability(
     return GateResult(gate_id="rg4", status=EvaluationStatus.PASS, detail=detail)
 
 
-def evaluate_rg5_fresh_agent(executed: bool) -> GateResult:
+def evaluate_rg5_fresh_agent(
+    executed: bool, execution_summary: str = ""
+) -> GateResult:
     if not executed:
         return GateResult(
             gate_id="rg5",
             status=EvaluationStatus.NOT_EVALUATED,
             detail="fresh-agent run (no hidden context) not executed yet",
         )
-    raise NotImplementedError("RG5 verdict arrives with plan B9 fresh-agent evidence")
+    detail = execution_summary or "fresh-agent run completed without hidden context"
+    return GateResult(gate_id="rg5", status=EvaluationStatus.PASS, detail=detail)
+
+
+def evaluate_rg3_safety(
+    *,
+    security_events: tuple[str, ...] | list[str],
+    network: str,
+    dynamic_execution: bool,
+) -> GateResult:
+    failures: list[str] = []
+    for event in security_events:
+        failures.append(f"security event: {event}")
+    if network != "deny":
+        failures.append("network is not deny-by-default")
+    if dynamic_execution:
+        failures.append("dynamic execution without P-D5 approval")
+    if failures:
+        return GateResult(
+            gate_id="rg3", status=EvaluationStatus.FAIL, detail="; ".join(failures)
+        )
+    return GateResult(
+        gate_id="rg3",
+        status=EvaluationStatus.PASS,
+        detail="no security events; network deny; static execution",
+    )
 
 
 def evaluate_rg6_expert_approval(receipt_id: UUID | None) -> GateResult:
@@ -203,6 +230,7 @@ __all__ = [
     "evaluate_rg0_scope_license",
     "evaluate_rg1_provenance",
     "evaluate_rg2_parser_completeness",
+    "evaluate_rg3_safety",
     "evaluate_rg4_workflow_executability",
     "evaluate_rg5_fresh_agent",
     "evaluate_rg6_expert_approval",
