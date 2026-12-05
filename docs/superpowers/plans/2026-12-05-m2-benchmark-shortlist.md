@@ -44,8 +44,16 @@ effect graph 最有训练价值，且 100% 覆盖声明使 holdout/cross-version
   快照为公开源码，无凭据/私有数据。
 - 全部候选的 M2 逆向默认**静态**：任何 install/test/start/network 均需 P-D5 独立批准。
 
-## P-D4 决策记录（待用户批准后回填）
+## P-D4 决策记录（2026-12-05，用户批准）
 
-- [ ] 批准 Skill：＿＿＿＿（S1/S2/S3 之一）
-- [ ] 批准 GitHub 仓库：＿＿＿＿（R1/R2/R3 之一）
-- [ ] 确认未被批准的候选不得硬编码进平台（§17 硬约束）
+- [x] 批准 Skill：**S2 `anthropics/skills·mcp-builder`**（Apache-2.0；多资源路由最丰富的
+      开发技能，能充分考验 frontmatter/资源路由/失败边界的逆向）
+- [x] 批准 GitHub 仓库：**R1 `encode/httpx`**（BSD-3-Clause；分层 client/transport 架构 +
+      sync/async 双面 + 100% coverage 声明，holdout/cross-version regression 有硬基准）
+- [x] 确认未被批准的候选（S1 `skills/pdf`、S3 `skills/skill-creator`、R2 `pallets/click`、
+      R3 `psf/requests`）不得硬编码进平台（§17 硬约束）；它们仅在 M2 内作为受控对照
+      短名单保留于本文件。
+
+M2 细化实施计划按路线图规则（前置 Acceptance 通过后成文）另立文件：
+`docs/superpowers/plans/2026-12-05-reverse-engineering-m2-cross-type-generalization.md`（B-S/B-R
+系列 task，前置：P-D4 本记录 + P-D5 动态执行逐项批准）。
