@@ -147,7 +147,7 @@ policy + human gate）；Workflow Compiler 只接受 typed 候选计划，拒绝
 DAG。数值陷阱在 Improved 中转为 validator-driven 步骤（复用 M1-A
 `app/validation/` engines，经 Protocol 注入，不复制逻辑）。
 **RED:** 非法 IR（缺 schema 的 step、缺幂等键的 side-effect step、预算缺失）先失败。
-**GREEN:** Improved methodology + 可编译 IR 产出并持久化。
+**GREEN:** Improved methodology + 可编译 IR 产出并持久化。✅ 已完成（2026-12-05，10 unit + 2 持久化测试：11 个 (缺陷×section) 显式映射、10 步平台 DAG、deny-by-default、DR-D1 预算、typed-only 编译器）。
 **依赖门:** B4 完成。
 
 ### Task B6: 评测 harness（RG0–RG6 + 加权分）
