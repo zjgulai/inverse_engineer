@@ -171,7 +171,7 @@ Task3 runtime：stage registry/lease/outbox 复用，不修改已验收合同）
 **Interfaces:** IR step → stage/work-item 注册；start/stop/retry/recover；重放不重复
 副作用（幂等键 + outbox receipt 语义沿用）；确定性重放。
 **RED:** 重复 dispatch、崩溃恢复重放产生第二次副作用先失败。
-**GREEN:** 空状态启动→中断→恢复→完成全链路离线通过。
+**GREEN:** 空状态启动→中断→恢复→完成全链路离线通过。✅ 已完成（2026-12-05，3 项执行闭环测试：全链路 + replay 零重复副作用、失败注入无残留 + retry 收敛、跨库确定性；seal 收归 persist 全有或全无，receipt 由 durable 行派生）。
 **依赖门:** B5 完成；不改 M1-A runtime 合同。
 
 ### Task B8: 首个 Codex Skill Release
