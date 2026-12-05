@@ -48,6 +48,11 @@ class ExpertLesson(ContractModel):
                 raise ValueError("promoted lesson requires evaluation runs")
             if not self.independent_case_ids:
                 raise ValueError("promoted lesson requires independent case evidence")
+            if self.case_id in self.independent_case_ids:
+                raise ValueError(
+                    "single-case promotion is forbidden: the independent case "
+                    "must differ from the lesson's own case"
+                )
             if self.expert_approval_receipt_id is None:
                 raise ValueError("promoted lesson requires an expert approval receipt")
         return self

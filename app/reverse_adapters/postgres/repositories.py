@@ -18,6 +18,7 @@ from app.db.models.reverse import (
     ReverseContractRevision,
     ReverseEvaluationRun,
     ReverseEvidenceUnit,
+    ReverseExpertLesson,
     ReverseMethodologyRevision,
     ReverseSkillRelease,
     ReverseWorkflowRevision,
@@ -30,6 +31,7 @@ from app.reverse_core.case.contracts import (
 )
 from app.reverse_core.evaluation.contracts import EvaluationRun
 from app.reverse_core.evidence.contracts import EvidenceUnit
+from app.reverse_core.expert_lesson.contracts import ExpertLesson, LessonStatus
 from app.reverse_core.methodology.contracts import MethodologyRevision
 from app.reverse_core.skill_release.contracts import SkillRelease
 from app.reverse_core.workflow.contracts import WorkflowRevision
@@ -269,4 +271,35 @@ class ReverseCaseRepository:
                     payload_sha256=payload_hash,
                 )
             )
+            await session.flush()
+
+    async def save_expert_lesson_timeline(
+        self,
+        *,
+        tenant_key: str,
+        case_id: UUID,
+        entries: tuple[tuple[ExpertLesson, int], ...],
+    ) -> None:
+        """Append expert-lesson status-timeline rows (seq 0 = candidate, ...)."""
+        async with self._session_factory() as session, session.begin():
+            for lesson, status_seq in entries:
+                payload, payload_hash = _sealed_payload(lesson)
+                status = (
+                    lesson.status.value
+                    if hasattr(lesson.status, "value")
+                    else lesson.status
+                )
+                if status_seq == 0 and status != LessonStatus.CANDIDATE.value:
+                    raise ValueError("timeline seq 0 must be the candidate status")
+                session.add(
+                    ReverseExpertLesson(
+                        tenant_key=tenant_key,
+                        case_id=case_id,
+                        lesson_id=lesson.lesson_id,
+                        status_seq=status_seq,
+                        status=status,
+                        payload=payload,
+                        payload_sha256=payload_hash,
+                    )
+                )
             await session.flush()
