@@ -182,7 +182,7 @@ Task3 runtime：stage registry/lease/outbox 复用，不修改已验收合同）
 （绑定 exact revisions）+ `CHANGELOG.md`；package validation 检查资源路径/前置条件/
 失败边界。
 **RED:** manifest 缺 revision 绑定、资源路径缺失、ir 与 SKILL.md 漂移先失败。
-**GREEN:** package validation 通过并落 `SkillRelease`。
+**GREEN:** package validation 通过并落 `SkillRelease`。✅ 已完成（2026-12-05，8 unit + 1 持久化测试：22 文件 package、SKILL.md/IR 零漂移、字节级确定性编译、manifest 绑定 exact revisions + payload hash、缺失资源/漂移/hash 不符全部 fail closed）。
 **依赖门:** B6/B7 完成。
 
 ### Task B9: Fresh-agent + 安全评测（RG3/RG5）
