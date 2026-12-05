@@ -24,7 +24,16 @@ from app.db.models.identity import (
     Tenant,
     UserIdentity,
 )
-from app.db.models.reports import Report, ReportAccessToken, ReportGrant, ReportVersion
+from app.db.models.reports import (
+    Report,
+    ReportAccessToken,
+    ReportGrant,
+    ReportVersion,
+    ReportVersionClaim,
+    ReportVersionEvidence,
+    ReportVersionManifest,
+    ReportVersionStateEvent,
+)
 from app.db.models.research import (
     budget_reservations,
     claim_contradictions,
@@ -88,6 +97,10 @@ __all__ = [
     "ReportAccessToken",
     "ReportGrant",
     "ReportVersion",
+    "ReportVersionClaim",
+    "ReportVersionEvidence",
+    "ReportVersionManifest",
+    "ReportVersionStateEvent",
     "ResearchTask",
     "Resource",
     "ResourceACL",
