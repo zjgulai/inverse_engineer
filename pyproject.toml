@@ -55,6 +55,7 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
 # is mis-reported as unused by RUF100, so suppress at the config level instead.
 "app/channel/cards/completion.py" = ["RUF001"]
 "app/channel/cards/progress.py" = ["RUF001"]
+"tests/integration/tasks/test_recoverable_stage_machine.py" = ["RUF001"]
 "tests/integration/test_feishu_report_flow.py" = ["RUF001"]
 "tests/unit/channel/test_completion_card.py" = ["RUF001"]
 "tests/unit/channel/test_progress_card.py" = ["RUF001"]

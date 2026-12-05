@@ -1,9 +1,11 @@
 import asyncio
+import hashlib
 import json
 import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,6 +25,21 @@ from app.db.session import (
     create_database_engine,
     create_session_factory,
     require_test_database_url,
+)
+from app.research.budget import BudgetSnapshot
+from app.research.contracts import (
+    ConnectorKind,
+    MarketScope,
+    PlannedSubquestion,
+    ResearchContract,
+    StopCondition,
+    TimeRange,
+)
+from app.research.dossier import (
+    DossierStatus,
+    ResearchDossier,
+    _dossier_semantic_payload,
+    _sha256,
 )
 from app.tasks.celery_tasks import (
     PostgresStageTaskExecutor,
@@ -211,6 +228,275 @@ async def _seed_task(
             },
         )
     return task_id
+
+
+async def _seed_approved_budget(
+    engine: AsyncEngine,
+    *,
+    tenant_key: str,
+    task_id: UUID,
+) -> UUID:
+    """Seed the approved contract/budget pair a card-rendering task has in production.
+
+    Card projections fail closed without a research budget because approval
+    writes budget and QUEUED in the same transaction; only tests can produce a
+    budgetless card event, so card tests seed the sanctioned state here.
+    """
+
+    contract_id = uuid4()
+    async with engine.begin() as connection:
+        approver_id = await connection.scalar(
+            text(
+                "SELECT session.user_id FROM research_tasks AS task "
+                "JOIN sessions AS session "
+                "ON session.tenant_key = task.tenant_key "
+                "AND session.session_id = task.session_id "
+                "WHERE task.tenant_key = :tenant_key AND task.task_id = :task_id"
+            ),
+            {"tenant_key": tenant_key, "task_id": task_id},
+        )
+        assert isinstance(approver_id, UUID)
+        contract = ResearchContract.create(
+            contract_id=contract_id,
+            task_id=task_id,
+            revision=1,
+            objective="Approved card-rendering execution context.",
+            decision_context="Seeded for Task3 card projection tests.",
+            markets=(
+                MarketScope(
+                    country="US",
+                    locale="en-US",
+                    currency="USD",
+                    timezone="UTC",
+                ),
+            ),
+            time_range=TimeRange(
+                start_at=datetime(2026, 1, 1, tzinfo=UTC),
+                end_at=datetime(2026, 2, 1, tzinfo=UTC),
+            ),
+            subquestions=(
+                PlannedSubquestion(
+                    subquestion_id=uuid4(),
+                    question="Approved question 1",
+                ),
+            ),
+            included_sources={ConnectorKind.WEB_PAGE},
+            excluded_sources=set(),
+            estimated_minutes_low=5,
+            estimated_minutes_high=10,
+            max_cost_usd=Decimal("5"),
+            max_wall_minutes=5,
+            source_budget=3,
+            max_expansion_rounds=1,
+            stop_conditions={StopCondition.EVIDENCE_SUFFICIENT},
+            access_limitations=(),
+            approver_user_ids={approver_id},
+            approval_expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_contracts "
+                "(tenant_key, task_id, contract_id, current_revision) "
+                "VALUES (:tenant_key, :task_id, :contract_id, 1)"
+            ),
+            {"tenant_key": tenant_key, "task_id": task_id, "contract_id": contract_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_contract_revisions "
+                "(tenant_key, task_id, contract_id, revision, contract_hash, "
+                "contract_payload) VALUES "
+                "(:tenant_key, :task_id, :contract_id, 1, :contract_hash, "
+                "CAST(:contract_payload AS jsonb))"
+            ),
+            {
+                "tenant_key": tenant_key,
+                "task_id": task_id,
+                "contract_id": contract_id,
+                "contract_hash": contract.contract_hash,
+                "contract_payload": json.dumps(contract.model_dump(mode="json")),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_contract_approvals "
+                "(tenant_key, task_id, approval_id, contract_id, revision, "
+                "approver_user_id, action_token_hash) VALUES "
+                "(:tenant_key, :task_id, :approval_id, :contract_id, 1, "
+                ":approver_id, :token_hash)"
+            ),
+            {
+                "tenant_key": tenant_key,
+                "task_id": task_id,
+                "approval_id": uuid4(),
+                "contract_id": contract_id,
+                "approver_id": approver_id,
+                "token_hash": "a" * 64,
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_budgets "
+                "(tenant_key, task_id, contract_id, contract_revision, "
+                "max_cost_usd, reserved_cost_usd, spent_cost_usd, source_limit, "
+                "reserved_source_slots, consumed_source_slots) VALUES "
+                "(:tenant_key, :task_id, :contract_id, 1, 5, 1, 1, 3, 0, 1)"
+            ),
+            {"tenant_key": tenant_key, "task_id": task_id, "contract_id": contract_id},
+        )
+    return contract_id
+
+
+async def _seed_card_dossier_and_manifest(
+    engine: AsyncEngine,
+    *,
+    tenant_key: str,
+    task_id: UUID,
+    contract_id: UUID,
+    report_id: UUID,
+    summary: str,
+) -> None:
+    """Seed the immutable dossier/manifest lineage the completion card reads.
+
+    The M1-A report lineage only exists through publish, so a completion-card
+    event without it is unreachable in production; card tests seed it here.
+    """
+
+    dossier_id = uuid4()
+    dossier = ResearchDossier(
+        tenant_key=tenant_key,
+        dossier_id=dossier_id,
+        dossier_revision=1,
+        task_id=task_id,
+        research_contract_revision=1,
+        evidence_bundle_version=1,
+        task_status=DossierStatus.COMPLETED,
+        executive_summary_claim_ids=(),
+        body_claim_ids=(),
+        excluded_claim_ids=(),
+        claim_summaries=(),
+        missing_sources=(),
+        gaps=(),
+        unresolved_contradictions=(),
+        budget=BudgetSnapshot(
+            task_id=task_id,
+            max_cost_usd=Decimal("5.00"),
+            reserved_cost_usd=Decimal("1.00"),
+            spent_cost_usd=Decimal("1.00"),
+            remaining_cost_usd=Decimal("3.00"),
+            source_limit=3,
+            reserved_source_slots=0,
+            consumed_source_slots=1,
+            remaining_source_slots=2,
+        ),
+        stop_reason="evidence_sufficient",
+        data_cutoff_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    payload = json.dumps(
+        dossier.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    dossier_hash = _sha256(_dossier_semantic_payload(dossier))
+
+    def _sha_hex(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+    acl_run_id = uuid4()
+    async with engine.begin() as connection:
+        principal_id = await connection.scalar(
+            text(
+                "SELECT session.user_id FROM research_tasks AS task "
+                "JOIN sessions AS session "
+                "ON session.tenant_key = task.tenant_key "
+                "AND session.session_id = task.session_id "
+                "WHERE task.tenant_key = :t AND task.task_id = :task"
+            ),
+            {"t": tenant_key, "task": task_id},
+        )
+        assert isinstance(principal_id, UUID)
+        await connection.execute(
+            text(
+                "INSERT INTO principal_acl_epochs (tenant_key, principal_id) "
+                "VALUES (:t, :principal)"
+            ),
+            {"t": tenant_key, "principal": principal_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO acl_check_runs (tenant_key, acl_check_run_id, user_id, "
+                "credential_id, acl_epoch, status, started_at) "
+                "VALUES (:t, :run_id, :principal, :credential, 0, 'running', :started_at)"
+            ),
+            {
+                "t": tenant_key,
+                "run_id": acl_run_id,
+                "principal": principal_id,
+                "credential": uuid4(),
+                "started_at": datetime(2026, 1, 1, tzinfo=UTC),
+            },
+        )
+        await connection.execute(
+            text(
+                "UPDATE acl_check_runs SET status = 'succeeded', fingerprint = :fingerprint, "
+                "completed_at = :completed_at "
+                "WHERE tenant_key = :t AND acl_check_run_id = :run_id"
+            ),
+            {
+                "t": tenant_key,
+                "run_id": acl_run_id,
+                "fingerprint": _sha_hex(""),
+                "completed_at": datetime(2026, 1, 1, tzinfo=UTC),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_evidence_bundle_versions (tenant_key, task_id, "
+                "evidence_bundle_version, bundle_hash, acl_snapshot_id, index_generation) "
+                "VALUES (:t, :task, 1, :hash, :snapshot, 0)"
+            ),
+            {
+                "t": tenant_key,
+                "task": task_id,
+                "hash": _sha_hex("evidence-bundle"),
+                "snapshot": acl_run_id,
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_dossier_versions "
+                "(tenant_key, task_id, version, dossier_id, contract_id, "
+                "contract_revision, evidence_bundle_version, task_status, "
+                "dossier_payload, dossier_hash, data_cutoff_at) "
+                "VALUES (:t, :task, 1, :dossier, :contract, 1, 1, 'COMPLETED', "
+                "CAST(:payload AS jsonb), :hash, :cutoff)"
+            ),
+            {
+                "t": tenant_key,
+                "task": task_id,
+                "dossier": dossier_id,
+                "contract": contract_id,
+                "payload": payload,
+                "hash": dossier_hash,
+                "cutoff": dossier.data_cutoff_at,
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO report_version_manifests "
+                "(tenant_key, report_id, report_version, bundle_hash, "
+                "rendered_manifest_hash, executive_summary, dossier_id, "
+                "dossier_revision, contract_revision) "
+                "VALUES (:t, :report, 1, :bundle_hash, :rendered_hash, :summary, "
+                ":dossier, 1, 1)"
+            ),
+            {
+                "t": tenant_key,
+                "report": report_id,
+                "bundle_hash": "b" * 64,
+                "rendered_hash": "c" * 64,
+                "summary": summary,
+                "dossier": dossier_id,
+            },
+        )
 
 
 async def _seed_task_in_existing_tenant(
@@ -4047,6 +4333,7 @@ async def _exercise_task3_progress_card_reads_task_state_from_task_row() -> None
             tenant_key=tenant_key,
             state="VERIFYING",
         )
+        await _seed_approved_budget(engine, tenant_key=tenant_key, task_id=task_id)
         async with engine.begin() as connection:
             correlation_id = await connection.scalar(
                 text(
@@ -4134,6 +4421,11 @@ async def _exercise_task3_completion_card_uses_report_rows() -> None:
             tenant_key=tenant_key,
             state="COMPLETED",
         )
+        contract_id = await _seed_approved_budget(
+            engine,
+            tenant_key=tenant_key,
+            task_id=task_id,
+        )
         async with engine.begin() as connection:
             correlation_id = await connection.scalar(
                 text(
@@ -4193,6 +4485,15 @@ async def _exercise_task3_completion_card_uses_report_rows() -> None:
                 },
             )
 
+        await _seed_card_dossier_and_manifest(
+            engine,
+            tenant_key=tenant_key,
+            task_id=task_id,
+            contract_id=contract_id,
+            report_id=report_id,
+            summary="任务完成摘要",
+        )
+
         runtime = create_task3_celery_runtime(
             _settings(
                 _test_redis_url(),
@@ -4217,11 +4518,21 @@ async def _exercise_task3_completion_card_uses_report_rows() -> None:
         assert completion_card.idempotency_key == (
             f"completion-card:{task_id}:{report_id}:1"
         )
-        assert completion_card.payload["body"]["elements"][1]["text"]["content"] == (
-            "任务完成摘要"
+        body = completion_card.payload["body"]["elements"]
+        assert body[1]["text"]["content"] == "任务完成摘要"
+        assert body[6]["text"]["content"] == "报告版本：1"
+        assert body[7]["text"]["content"] == "报告状态：ready"
+        assert all("actions" not in element for element in body)
+        disabled_notes = [
+            element["elements"][0]["content"]
+            for element in body
+            if element["tag"] == "note"
+        ]
+        assert (
+            "报告链接暂未开放，报告查看功能等待授权开通。" in disabled_notes
         )
-        assert completion_card.payload["body"]["elements"][7]["actions"][0]["url"] == (
-            f"/reports/{report_id}/versions/1"
+        assert (
+            "报告操作暂未开放，操作功能等待授权开通。" in disabled_notes
         )
     finally:
         await engine.dispose()
