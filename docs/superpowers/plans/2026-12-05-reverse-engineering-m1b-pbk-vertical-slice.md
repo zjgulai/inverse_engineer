@@ -120,7 +120,7 @@ recommendation 节点 + 原文 SourceSpan）；未解析内容与影响显式记
 确定性解析，无模型调用（B-D4 默认）。
 **RED:** 挂载到 `tests/golden/` 8 个 case 的 span 断言（复用 M1-A expectations 的
 坐标）；缺失/伪造 span 先失败。
-**GREEN:** 8 case 全部解析出与 golden 一致的数值陷阱 span。
+**GREEN:** 8 case 全部解析出与 golden 一致的数值陷阱 span。✅ 已完成（2026-12-05，5 项 golden 解析器测试：8 case 全 span 覆盖 + 确定性 + RG2 非内容区可见 + intake hash/身份绑定）。
 **依赖门:** B-D2 已批准；B2 表可用。
 
 ### Task B4: Evidence unitization + Capability Graph（As-Is）
