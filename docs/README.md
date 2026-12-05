@@ -39,6 +39,11 @@
 - [`governance/document-lifecycle.md`](governance/document-lifecycle.md)：文档状态、权威性、迁移和删除规则。
 - [`governance/external-capability-integration.md`](governance/external-capability-integration.md)：Understand-Anything、Product Teardown、reverse-skill、grill-with-docs 的能力比较与融合边界。
 
+### 运行手册
+
+- [`operations/quality-gates.md`](operations/quality-gates.md)：M1-A 质量门禁（三态 gate 与 PBK replay）的运行说明。
+- [`operations/shadow-and-pilot-runbook.md`](operations/shadow-and-pilot-runbook.md)：Shadow/Pilot 阶段的运行边界与手册。
+
 ### 执行文档重构
 
 - [`roadmap/document-restructure-plan.md`](roadmap/document-restructure-plan.md)：目标目录、阶段和回滚点。
