@@ -92,7 +92,8 @@ Migration 起点为 `0020`（head 现为 `0019_m1a_report_integrity`）。
 
 **RED:** schema 拒绝测试（缺 SourceSpan 的 EvidenceUnit、高影响 Capability 仅 inferred
 时标记 candidate、contract revision 不可变、`recall_sum > Q` 类负值拒绝）先失败。
-**GREEN:** 合同通过校验；mypy/ruff 通过。
+**GREEN:** 合同通过校验；mypy/ruff 通过。✅ 已完成（2026-12-05，17 个拒绝测试通过，
+ruff/mypy 干净）。
 **依赖门:** B-D1 已批准。
 
 ### Task B2: PostgreSQL 持久化 adapter（migration `0020`+）
