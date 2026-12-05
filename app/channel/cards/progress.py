@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from app.channel.cards.completion import SignedCardAction
+from app.channel.cards.formatting import format_duration
 from app.core.types import ContractModel, NonEmptyStr
 from app.tasks.contracts import TaskStageView, TaskState
 
@@ -29,16 +29,6 @@ class TaskProgressView(ContractModel):
 class TaskProgressCard(ContractModel):
     idempotency_key: NonEmptyStr
     payload: dict[str, Any]
-
-
-def _duration_text(seconds: int) -> str:
-    if seconds < 0:
-        raise ValueError("elapsed_seconds must be non-negative")
-    elapsed = timedelta(seconds=seconds)
-    whole = int(elapsed.total_seconds())
-    hours, remainder = divmod(whole, 3600)
-    minutes, secs = divmod(remainder, 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
@@ -101,7 +91,7 @@ def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
             "tag": "div",
             "text": {
                 "tag": "plain_text",
-                "content": f"已运行：{_duration_text(view.elapsed_seconds)}",
+                "content": f"已运行：{format_duration(view.elapsed_seconds)}",
             },
         },
         {

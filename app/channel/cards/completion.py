@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, PositiveInt, SecretStr, model_validator
 
+from app.channel.cards.formatting import format_duration
 from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr
 
 ActionName = Literal["cancel", "follow_up", "revalidate"]
@@ -63,14 +63,6 @@ class CompletionView(ContractModel):
 class CompletionCard(ContractModel):
     idempotency_key: NonEmptyStr
     payload: dict[str, Any]
-
-
-def _format_duration(seconds: int) -> str:
-    if seconds < 0:
-        raise ValueError("duration_seconds must be non-negative")
-    hours, remainder = divmod(int(timedelta(seconds=seconds).total_seconds()), 3600)
-    minutes, secs = divmod(remainder, 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 def _action_value(view: CompletionView, action: SignedCardAction) -> dict[str, Any]:
@@ -150,7 +142,7 @@ def build_completion_card(view: CompletionView) -> CompletionCard:
             "tag": "div",
             "text": {
                 "tag": "plain_text",
-                "content": f"已运行：{_format_duration(view.duration_seconds)}",
+                "content": f"已运行：{format_duration(view.duration_seconds)}",
             },
         },
     ]
