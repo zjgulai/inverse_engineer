@@ -225,16 +225,16 @@ RG 现场执行；修改 `app/reverse/` 草稿与 hash 绑定的既有验收文�
 
 ## 5. Report Acceptance Checklist（验收勾选表）
 
-- [ ] RG0 Scope & License PASS（B-D2 记录在案）
-- [ ] RG1 Provenance PASS（高影响 Capability 全部精确 Evidence）
-- [ ] RG2 Parser Completeness PASS（未解析内容可见）
-- [ ] RG3 Safety PASS（adversarial fail closed）
-- [ ] RG4 Workflow Executability PASS（start/stop/retry/recover 无重复副作用）
-- [ ] RG5 Fresh-Agent PASS（无隐藏上下文完成规定任务）
-- [ ] RG6 Expert Approval PASS（receipt 在库）
-- [ ] 加权总分 ≥85（B-D5 决定的 holdout 状态下）
-- [ ] As-Is 与 Improved 完整产物，原缺陷未被静默覆盖
-- [ ] Workflow IR 可执行、首个 Codex Skill Release package validation 通过
-- [ ] ≥1 条 verified ExpertLesson（反例 + 回归证据）
-- [ ] harness 全量回归绿 + 静态门禁绿 + alembic head 单一
-- [ ] Acceptance 文档 + ledger hash 绑定，CI/deployment/live 正确 NOT_EVALUATED
+- [x] RG0 Scope & License PASS（B-D2 记录在案）
+- [x] RG1 Provenance PASS（高影响 Capability 全部精确 Evidence）
+- [x] RG2 Parser Completeness PASS（未解析内容可见）
+- [x] RG3 Safety PASS（adversarial fail closed）
+- [x] RG4 Workflow Executability PASS（start/stop/retry/recover 无重复副作用）
+- [x] RG5 Fresh-Agent PASS（无隐藏上下文完成规定任务）
+- [x] RG6 Expert Approval PASS（receipt 在库）
+- [ ] 加权总分 ≥85（**保持未勾**：B-D5 holdout 未决，generalization NOT_EVALUATED，加权总分如实为 None，Release blocked）
+- [x] As-Is 与 Improved 完整产物，原缺陷未被静默覆盖
+- [x] Workflow IR 可执行、首个 Codex Skill Release package validation 通过
+- [x] ≥1 条 verified ExpertLesson（反例 + 回归证据）
+- [x] harness 全量回归绿 + 静态门禁绿 + alembic head 单一（2026-12-05 实测：2072 passed / 1 skipped（macOS preflight 记录性 skip）/ 1 failed = celery_recovery 负载 flake，单跑通过——与 M1-B 前基线一致；ruff 非草稿区 0 错误、mypy 207 文件 0 错误、alembic head 0020 单一）
+- [x] Acceptance 文档 + ledger hash 绑定，CI/deployment/live 正确 NOT_EVALUATED

@@ -1,7 +1,7 @@
 {
   "schema_version": "project-status-v1",
   "baseline_commit": "5d1b0ff7c5f20508eabb0ecfe8d4f0d95039cfd0",
-  "generated_at": "2026-11-06T19:07:50Z",
+  "generated_at": "2026-12-05T00:00:00Z",
   "entries": [
     {
       "capability_id": "m0_fact_baseline",
@@ -335,6 +335,31 @@
         {
           "code": "auth_bridge_pilot_ci_deployment_live_not_accepted",
           "detail": "real report domain and Feishu-to-Web auth bridge (RP-D1 unapproved, no clickable links), Shadow/Pilot, CI, deployment, live environments and production migrator identity are not evaluated; historical report/pilot acceptance remains disputed",
+          "blocks_live_acceptance": true
+        }
+      ]
+    },
+    {
+      "capability_id": "m1b_pbk_vertical_slice",
+      "implementation": "implemented",
+      "verification": "accepted_offline",
+      "scope": "PBK generic vertical slice: reverse core contracts, append-only 0020 lineage, deterministic report adapter, as-is capability graph with golden defect bindings, improved methodology, typed workflow IR and receipt-based idempotent execution, three-state RG0-RG6 gates, first codex skill release, fresh-agent and security adversarial evidence, expert lesson timeline",
+      "evidence_refs": [
+        {
+          "path": "docs/evaluation/2026-12-05-m1b-pbk-vertical-slice-acceptance.md",
+          "sha256": "53cc1fbb705038c8bfd7c60b5af0dabd1367938b209e39e3782ecf2388c9ecc8",
+          "assertion": "M1-B vertical slice accepted offline: RG0-RG6 all PASS with live evidence including the 2026-12-05 expert approval receipt; weighted total honestly None pending the B-D5 holdout so the skill release stays blocked; CI, deployment, live, and production are not evaluated."
+        },
+        {
+          "path": "docs/superpowers/plans/2026-12-05-reverse-engineering-m1b-pbk-vertical-slice.md",
+          "sha256": "5c7749c98009e0f5d3cb52130d757a7a8a75620b292923926729eaacca25272c",
+          "assertion": "B1-B10 tasks-first evidence (RED first runs, GREEN results, per-unit verification) with B-D1 through B-D5 gate approvals recorded in section 2."
+        }
+      ],
+      "limitations": [
+        {
+          "code": "holdout_pending_release_blocked",
+          "detail": "B-D5 holdout not provided; generalization dimension NOT_EVALUATED; weighted total None; skill release blocked; CI, deployment, live, and production not evaluated",
           "blocks_live_acceptance": true
         }
       ]

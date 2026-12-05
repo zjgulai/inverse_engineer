@@ -329,6 +329,7 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
         "report_and_pilot",
         "reverse_draft",
         "reverse_core",
+        "m1b_pbk_vertical_slice",
     }
     assert all(
         limitation.blocks_live_acceptance
@@ -431,6 +432,14 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
             "not_evaluated",
             "blocked_until_m1a",
             "starts only after M1-A",
+        ),
+        "m1b_pbk_vertical_slice": (
+            "implemented",
+            "accepted_offline",
+            "holdout_pending_release_blocked",
+            "B-D5 holdout not provided; generalization dimension NOT_EVALUATED; "
+            "weighted total None; skill release blocked; CI, deployment, live, "
+            "and production not evaluated",
         ),
     }
     for capability_id in (
