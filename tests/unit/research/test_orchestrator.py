@@ -241,8 +241,6 @@ async def _get_work_item_ids(
             {"tk": tenant_key, "tid": task_id},
         )
         return {row[0]: row[1] for row in rows.fetchall()}
-
-
 async def _set_work_item_terminated(
     engine: AsyncEngine,
     tenant_key: str,
@@ -402,6 +400,8 @@ async def _set_work_item_terminated(
             )
 
 
+
+
 async def _cancel_task(engine: AsyncEngine, tenant_key: str, task_id: UUID) -> None:
     async with engine.begin() as conn:
         await conn.execute(
@@ -499,130 +499,6 @@ async def _exercise_first_wave() -> None:
     finally:
         await engine.dispose()
 
-
-@pytest.mark.skip(
-    reason=(
-        "v2 dispatch gates wave-2 workers on verified upstream output manifests "
-        "(WorkerRun + typed output + v2 membership), which requires the worker "
-        "runtime simulation that lives at the integration layer; wave ordering is "
-        "covered by tests/integration/research/test_orchestrator_execution_specs.py. "
-        "Owner to confirm deletion or integration relocation."
-    )
-)
-def test_opportunity_waits_for_first_wave_terminal() -> None:
-    asyncio.run(_exercise_opportunity_wait())
-
-
-async def _exercise_opportunity_wait() -> None:
-    from app.research.orchestrator import PostgresResearchOrchestrator, ResearchOrchestrator
-
-    engine = create_async_engine(_test_database_url())
-    try:
-        tenant_key, task_id, _uid, _cid = await _seed_full_task(engine)
-        orchestrator: ResearchOrchestrator = PostgresResearchOrchestrator(
-            create_session_factory(engine), tenant_key=tenant_key,
-        )
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        for kind in ("channel_radar", "voc_jtbd", "competitor_research", "content_analysis"):
-            wid = work_items.get(kind)
-            assert wid is not None, f"Missing {kind}"
-            await _set_work_item_terminated(engine, tenant_key, wid, "succeeded")
-        result = await orchestrator.dispatch(task_id)
-        assert result.dispatched_work_items > 0
-        states = await _work_item_states(engine, tenant_key, task_id)
-        assert "opportunity_scoring" in states
-        assert "red_team" not in states
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.skip(
-    reason=(
-        "v2 dispatch gates wave-2 workers on verified upstream output manifests "
-        "(WorkerRun + typed output + v2 membership), which requires the worker "
-        "runtime simulation that lives at the integration layer; wave ordering is "
-        "covered by tests/integration/research/test_orchestrator_execution_specs.py. "
-        "Owner to confirm deletion or integration relocation."
-    )
-)
-def test_red_team_waits_for_opportunity_terminal() -> None:
-    asyncio.run(_exercise_red_team_wait())
-
-
-async def _exercise_red_team_wait() -> None:
-    from app.research.orchestrator import PostgresResearchOrchestrator, ResearchOrchestrator
-
-    engine = create_async_engine(_test_database_url())
-    try:
-        tenant_key, task_id, _uid, _cid = await _seed_full_task(engine)
-        orchestrator: ResearchOrchestrator = PostgresResearchOrchestrator(
-            create_session_factory(engine), tenant_key=tenant_key,
-        )
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        for kind in ("channel_radar", "voc_jtbd", "competitor_research", "content_analysis"):
-            wid = work_items.get(kind)
-            assert wid is not None
-            await _set_work_item_terminated(engine, tenant_key, wid, "succeeded")
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        opp_wid = work_items.get("opportunity_scoring")
-        assert opp_wid is not None
-        await _set_work_item_terminated(engine, tenant_key, opp_wid, "succeeded")
-        result = await orchestrator.dispatch(task_id)
-        assert result.dispatched_work_items > 0
-        states = await _work_item_states(engine, tenant_key, task_id)
-        assert "red_team" in states
-        assert "adjudication" not in states
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.skip(
-    reason=(
-        "v2 dispatch gates wave-2 workers on verified upstream output manifests "
-        "(WorkerRun + typed output + v2 membership), which requires the worker "
-        "runtime simulation that lives at the integration layer; wave ordering is "
-        "covered by tests/integration/research/test_orchestrator_execution_specs.py. "
-        "Owner to confirm deletion or integration relocation."
-    )
-)
-def test_adjudication_waits_for_all_required_reviews() -> None:
-    asyncio.run(_exercise_adjudication_wait())
-
-
-async def _exercise_adjudication_wait() -> None:
-    from app.research.orchestrator import PostgresResearchOrchestrator, ResearchOrchestrator
-
-    engine = create_async_engine(_test_database_url())
-    try:
-        tenant_key, task_id, _uid, _cid = await _seed_full_task(engine)
-        orchestrator: ResearchOrchestrator = PostgresResearchOrchestrator(
-            create_session_factory(engine), tenant_key=tenant_key,
-        )
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        for kind in ("channel_radar", "voc_jtbd", "competitor_research", "content_analysis"):
-            wid = work_items.get(kind)
-            assert wid is not None
-            await _set_work_item_terminated(engine, tenant_key, wid, "succeeded")
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        opp_wid = work_items.get("opportunity_scoring")
-        assert opp_wid is not None
-        await _set_work_item_terminated(engine, tenant_key, opp_wid, "succeeded")
-        await orchestrator.dispatch(task_id)
-        work_items = await _get_work_item_ids(engine, tenant_key, task_id)
-        rt_wid = work_items.get("red_team")
-        assert rt_wid is not None
-        await _set_work_item_terminated(engine, tenant_key, rt_wid, "succeeded")
-        result = await orchestrator.dispatch(task_id)
-        assert result.dispatched_work_items > 0
-        states = await _work_item_states(engine, tenant_key, task_id)
-        assert "adjudication" in states
-    finally:
-        await engine.dispose()
 
 
 # ── Race test ───────────────────────────────────────────────────────────────

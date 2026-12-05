@@ -91,7 +91,10 @@ class NewsConnector:
                 url = record.get("url")
                 if not isinstance(url, str) or not _is_http_url(url):
                     continue
-                _event_time = _parse_iso_datetime(record.get("seendate"))
+                seen_at = record.get("seendate")
+                _event_time = _parse_iso_datetime(
+                    seen_at if isinstance(seen_at, str) else None
+                )
                 title = record.get("title")
                 if query != "*" and isinstance(title, str):
                     if query not in title.casefold():

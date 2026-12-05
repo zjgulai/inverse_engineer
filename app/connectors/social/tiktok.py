@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.connectors.contracts import DiscoveryRequest, RawArtifact, SourceRef
+from app.connectors.contracts import DiscoveredSource, DiscoveryRequest, RawArtifact, SourceRef
 from app.connectors.errors import malformed_connector_response
 from app.connectors.social.base import PublicSocialConnector
 from app.identity.contracts import AccessContext
@@ -10,7 +10,7 @@ class TikTokConnector(PublicSocialConnector):
     platform = "tiktok"
     requires_authorized = True
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if self.kind not in request.connector_names:
             return []
         self._require_available("discover")
@@ -24,7 +24,7 @@ class TikTokConnector(PublicSocialConnector):
         records = payload.get("videos")
         if not isinstance(records, list):
             return []
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         for item in records:
             if not isinstance(item, dict):
                 continue

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
@@ -249,8 +248,6 @@ class OutboxDispatcher:
             for row in rows:
                 lease_generation = uuid4()
                 payload = row.payload
-                if isinstance(payload, str):
-                    payload = json.loads(payload)
                 row.lease_owner = self._worker_id
                 row.lease_generation = lease_generation
                 row.lease_expires_at = lease_expires_at

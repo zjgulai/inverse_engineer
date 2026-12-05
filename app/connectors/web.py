@@ -69,8 +69,6 @@ def _parse_http_timestamp(value: str | None) -> datetime | None:
     if value is None:
         return None
     parsed = parsedate_to_datetime(value)
-    if parsed is None:
-        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed

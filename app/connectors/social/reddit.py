@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.connectors.contracts import DiscoveryRequest, RawArtifact, SourceRef
+from app.connectors.contracts import DiscoveredSource, DiscoveryRequest, RawArtifact, SourceRef
 from app.connectors.errors import malformed_connector_response
 from app.connectors.social.base import PublicSocialConnector
 from app.identity.contracts import AccessContext
@@ -10,7 +10,7 @@ class RedditConnector(PublicSocialConnector):
     platform = "reddit"
     requires_commercial_access = True
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if self.kind not in request.connector_names:
             return []
         self._require_available("discover")
@@ -24,7 +24,7 @@ class RedditConnector(PublicSocialConnector):
         if not isinstance(posts, list):
             return []
         query = request.query.casefold()
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         for post in posts:
             if not isinstance(post, dict):
                 continue

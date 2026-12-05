@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.connectors.contracts import DiscoveryRequest, RawArtifact, SourceRef
+from app.connectors.contracts import DiscoveredSource, DiscoveryRequest, RawArtifact, SourceRef
 from app.connectors.errors import malformed_connector_response
 from app.connectors.social.base import PublicSocialConnector
 from app.identity.contracts import AccessContext
@@ -10,7 +10,7 @@ class InstagramConnector(PublicSocialConnector):
     platform = "instagram"
     required_scopes = ("instagram.read_only",)
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if self.kind not in request.connector_names:
             return []
         self._require_available("discover")
@@ -23,7 +23,7 @@ class InstagramConnector(PublicSocialConnector):
         if not valid_roots:
             return []
 
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         query = request.query.casefold()
         for root in valid_roots:
             self._consume_quota(1)
@@ -72,11 +72,11 @@ class InstagramConnector(PublicSocialConnector):
         *,
         root: str,
         query: str,
-    ) -> list:
+    ) -> list[DiscoveredSource]:
         items = payload.get("items")
         if not isinstance(items, list):
             return []
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         for item in items:
             if not isinstance(item, dict):
                 continue

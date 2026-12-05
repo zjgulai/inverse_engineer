@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from ipaddress import ip_address
+from typing import Any
 from urllib.parse import urljoin
 
 import httpx
@@ -14,7 +15,7 @@ import httpx
 from app.connectors.contracts import ConnectorKind
 from app.connectors.errors import ConnectorError, ConnectorFailureCode, connector_failure_error
 
-type HostResolver = Callable[[str], list[tuple]]
+type HostResolver = Callable[[str], list[tuple[Any, ...]]]
 type Sleep = Callable[[float], Awaitable[None]]
 
 
@@ -57,15 +58,13 @@ def _parse_retry_after(raw: str | None, now: datetime) -> float:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
         return 0.0
-    if parsed is None:
-        return 0.0
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     delay = (parsed - now).total_seconds()
     return max(0.0, delay)
 
 
-def _default_resolver(hostname: str) -> list[tuple]:
+def _default_resolver(hostname: str) -> list[tuple[Any, ...]]:
     return socket.getaddrinfo(hostname, None)
 
 
@@ -387,15 +386,12 @@ class ExternalConnectorHTTPPolicy:
             ) from exc
 
     async def _is_allowed_by_robots(self, parsed: httpx.URL) -> bool:
-        host = parsed.host
-        if host is None:
-            return False
-        host_key = host.casefold()
+        host_key = parsed.host.casefold()
         disallowed = self._robot_disallow.get(host_key)
         if disallowed is None:
-            robots_host = host
+            robots_host = parsed.host
             if parsed.port is not None:
-                robots_host = f"{host}:{parsed.port}"
+                robots_host = f"{parsed.host}:{parsed.port}"
             robots_url = f"{parsed.scheme}://{robots_host}/robots.txt"
             response = await self._request_once(
                 robots_url,

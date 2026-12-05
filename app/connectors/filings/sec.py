@@ -110,18 +110,21 @@ class OfficialFilingConnector:
                     break
                 if not self._matches_query(query, filing):
                     continue
+                accession_no = filing.get("accession")
+                if not isinstance(accession_no, str) or not accession_no:
+                    continue
                 discovered.append(
                     DiscoveredSource(
                         tenant_key=request.access.tenant_key,
-                        external_id=f"{cik}:{filing['accession']}",
+                        external_id=f"{cik}:{accession_no}",
                         connector_name=self.kind,
                         source_locator=_to_url(
                             cik,
-                            filing["accession"],
+                            accession_no,
                             filing.get("primary_document"),
                         ),
                         source_tier=SourceTier.T2,
-                        resource_external_id=f"sec:{cik}:{filing['accession']}",
+                        resource_external_id=f"sec:{cik}:{accession_no}",
                         root_external_id=f"sec:{cik}",
                     )
                 )
@@ -174,7 +177,7 @@ class OfficialFilingConnector:
                 update={
                     "source_locator": _to_url(
                         cik,
-                        filing["accession"],
+                        accession,
                         filing.get("primary_document"),
                     )
                 }

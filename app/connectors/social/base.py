@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from abc import ABC
+from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 
@@ -61,7 +61,7 @@ class ConnectorCapability(ContractModel):
     limitations: tuple[SocialSourceFailure, ...] = ()
 
 
-class PublicSocialConnector(ABC):
+class PublicSocialConnector:
     kind = ConnectorKind.PUBLIC_SOCIAL
     platform = "social"
     required_scopes: tuple[str, ...] = ()
@@ -81,7 +81,7 @@ class PublicSocialConnector(ABC):
         self._credential = credential or SocialCredential()
         self._quota_remaining = quota_remaining
         self._policy_enabled = policy_enabled
-        self._now = lambda: datetime.now(UTC)
+        self._now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     @property
     def quota_remaining(self) -> int | None:

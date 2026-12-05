@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.connectors.contracts import DiscoveryRequest, RawArtifact, SourceRef
+from app.connectors.contracts import DiscoveredSource, DiscoveryRequest, RawArtifact, SourceRef
 from app.connectors.errors import malformed_connector_response
 from app.connectors.social.base import PublicSocialConnector
 from app.identity.contracts import AccessContext
@@ -10,14 +10,14 @@ class PinterestConnector(PublicSocialConnector):
     platform = "pinterest"
     required_account_scopes = ("pinterest.account",)
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if self.kind not in request.connector_names:
             return []
         self._require_available("discover")
         if not request.approved_root_external_ids:
             return []
 
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         for root in request.approved_root_external_ids:
             self._consume_quota(1)
             payload = await self._request_json(
@@ -55,11 +55,11 @@ class PinterestConnector(PublicSocialConnector):
         payload: dict[str, object],
         *,
         root: str,
-    ) -> list:
+    ) -> list[DiscoveredSource]:
         records = payload.get("pins")
         if not isinstance(records, list):
             return []
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         query = request.query.casefold()
         for item in records:
             if not isinstance(item, dict):

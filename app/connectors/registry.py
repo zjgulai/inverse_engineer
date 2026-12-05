@@ -3,7 +3,9 @@ from types import MappingProxyType
 
 from app.connectors.contracts import (
     ConnectorKind,
+    DiscoveredSource,
     DiscoveryRequest,
+    RawArtifact,
     SourceConnector,
     SourceIdentityVerifier,
     SourceRef,
@@ -47,17 +49,17 @@ class _PublicSocialConnectorRouter:
             raise ValueError("social router requires at least one adapter")
         self._adapters = MappingProxyType(dict(adapters))
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if ConnectorKind.PUBLIC_SOCIAL not in request.connector_names:
             return []
-        merged: list = []
+        merged: list[DiscoveredSource] = []
         for adapter in self._adapters.values():
             merged.extend(await adapter.discover(request))
             if len(merged) >= request.limit:
                 break
         return merged[:request.limit]
 
-    async def fetch(self, source: SourceRef, access: AccessContext) -> object:
+    async def fetch(self, source: SourceRef, access: AccessContext) -> RawArtifact:
         platform = self._platform_from_source(source)
         connector = self._adapters.get(platform)
         if connector is None:
@@ -68,7 +70,7 @@ class _PublicSocialConnectorRouter:
             )
         return await connector.fetch(source, access)
 
-    async def refresh(self, source: SourceRef, access: AccessContext) -> object:
+    async def refresh(self, source: SourceRef, access: AccessContext) -> RawArtifact:
         platform = self._platform_from_source(source)
         connector = self._adapters.get(platform)
         if connector is None:
@@ -152,7 +154,7 @@ def _build_feishu_connector_registry(
             "sheet": sheets,
         },
     )
-    connectors = {
+    connectors: dict[ConnectorKind, SourceConnector] = {
         ConnectorKind.FEISHU_WIKI: wiki,
         ConnectorKind.FEISHU_DOCX: docx,
         ConnectorKind.FEISHU_BITABLE: bitable,

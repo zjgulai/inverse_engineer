@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.connectors.contracts import DiscoveryRequest, RawArtifact, SourceRef
+from app.connectors.contracts import DiscoveredSource, DiscoveryRequest, RawArtifact, SourceRef
 from app.connectors.errors import malformed_connector_response
 from app.connectors.social.base import PublicSocialConnector
 from app.identity.contracts import AccessContext
@@ -9,12 +9,12 @@ from app.identity.contracts import AccessContext
 class YouTubeConnector(PublicSocialConnector):
     platform = "youtube"
 
-    async def discover(self, request: DiscoveryRequest) -> list:
+    async def discover(self, request: DiscoveryRequest) -> list[DiscoveredSource]:
         if self.kind not in request.connector_names:
             return []
         self._require_available("discover")
 
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         roots = request.approved_root_external_ids or ("global",)
         for root in roots:
             self._consume_quota(1)
@@ -56,11 +56,11 @@ class YouTubeConnector(PublicSocialConnector):
         payload: dict[str, object],
         *,
         root: str,
-    ) -> list:
+    ) -> list[DiscoveredSource]:
         items = payload.get("items")
         if not isinstance(items, list):
             return []
-        discovered: list = []
+        discovered: list[DiscoveredSource] = []
         query = request.query.casefold()
         for item in items:
             if not isinstance(item, dict):
