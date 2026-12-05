@@ -19,6 +19,7 @@ from app.db.models.reverse import (
     ReverseEvaluationRun,
     ReverseEvidenceUnit,
     ReverseMethodologyRevision,
+    ReverseSkillRelease,
     ReverseWorkflowRevision,
 )
 from app.reverse_core.artifact.contracts import ArtifactSnapshot
@@ -30,6 +31,7 @@ from app.reverse_core.case.contracts import (
 from app.reverse_core.evaluation.contracts import EvaluationRun
 from app.reverse_core.evidence.contracts import EvidenceUnit
 from app.reverse_core.methodology.contracts import MethodologyRevision
+from app.reverse_core.skill_release.contracts import SkillRelease
 from app.reverse_core.workflow.contracts import WorkflowRevision
 
 
@@ -244,4 +246,27 @@ class ReverseCaseRepository:
                         payload_sha256=payload_hash,
                     )
                 )
+            await session.flush()
+
+    async def save_skill_release(
+        self,
+        *,
+        tenant_key: str,
+        case_id: UUID,
+        release: SkillRelease,
+        payload: dict[str, object],
+    ) -> None:
+        """Append the compiled skill release with its exact-revision manifest."""
+        async with self._session_factory() as session, session.begin():
+            payload_hash = _payload_sha256(payload)
+            session.add(
+                ReverseSkillRelease(
+                    tenant_key=tenant_key,
+                    case_id=case_id,
+                    release_id=release.release_id,
+                    version=release.version,
+                    payload=payload,
+                    payload_sha256=payload_hash,
+                )
+            )
             await session.flush()
