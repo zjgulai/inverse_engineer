@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from app.channel.cards.completion import SignedCardAction
 from app.core.types import ContractModel, NonEmptyStr
 from app.tasks.contracts import TaskStageView, TaskState
 
@@ -22,7 +23,7 @@ class TaskProgressView(ContractModel):
     evidence_gaps: tuple[NonEmptyStr, ...] = ()
     elapsed_seconds: int
     budget_consumed_usd: Decimal
-    can_cancel: bool = False
+    cancel_action: SignedCardAction | None = None
 
 
 class TaskProgressCard(ContractModel):
@@ -91,7 +92,9 @@ def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
             "tag": "div",
             "text": {
                 "tag": "plain_text",
-                "content": f"证据缺口：{', '.join(view.evidence_gaps) if view.evidence_gaps else '无'}",
+                "content": (
+                    f"证据缺口：{', '.join(view.evidence_gaps) if view.evidence_gaps else '无'}"
+                ),
             },
         },
         {
@@ -110,7 +113,7 @@ def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
         },
     ]
 
-    if view.can_cancel:
+    if view.cancel_action is not None:
         elements.append(
             {
                 "tag": "action",
@@ -119,10 +122,13 @@ def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
                         "tag": "button",
                         "text": {"tag": "plain_text", "content": "取消任务"},
                         "type": "danger",
-                        "url": "https://example.com/cancel",
                         "value": {
-                            "task_id": str(view.task_id),
+                            "kind": "report_card",
                             "action": "cancel",
+                            "task_id": str(view.task_id),
+                            "action_token": (
+                                view.cancel_action.action_token.get_secret_value()
+                            ),
                         },
                     },
                 ],
@@ -151,7 +157,10 @@ def build_progress_card(view: TaskProgressView) -> TaskProgressCard:
             }
         )
 
-    if view.current_stage is None and view.task_state in {TaskState.AWAITING_APPROVAL, TaskState.QUEUED}:
+    if view.current_stage is None and view.task_state in {
+        TaskState.AWAITING_APPROVAL,
+        TaskState.QUEUED,
+    }:
         payload["body"]["elements"].append(
             {
                 "tag": "note",
