@@ -313,6 +313,31 @@
           "blocks_live_acceptance": true
         }
       ]
+    },
+    {
+      "capability_id": "m1a_report_correctness",
+      "implementation": "implemented",
+      "verification": "accepted_offline",
+      "scope": "M1-A report subsystem: publication policy and deterministic renderer, 0019 immutable report lineage and state events, exact-facts bundle builder, idempotent concurrent publish, lineage-based staleness propagation, single linearizable authorized read, version-fact cards with signed actions, and five-part-key follow-up isolation",
+      "evidence_refs": [
+        {
+          "path": "docs/evaluation/2026-08-09-m1a-report-correctness-acceptance.md",
+          "sha256": "b93cb5279c11d5606e85c01c08941505224c1ac87eee8c988a00f59fd8f14cee",
+          "assertion": "Report subsystem accepted offline on the hash-frozen working tree (base 5d1b0ff + ae41975 plus dirty R3-R8 work): R9 unit 115 passed, integration 75 passed, adversarial 23 passed, ruff clean, alembic head 0019_m1a_report_integrity with clean check, git diff --check clean."
+        },
+        {
+          "path": "docs/superpowers/plans/2026-08-09-reverse-engineering-m1a-report-boundaries.md",
+          "sha256": "c01a36fda98b979290b74cf2ff8081f6a595cf3a96beaa7d30450d74dcc6f971",
+          "assertion": "R1-R8 tasks-first evidence (RED first runs, GREEN results, review checkpoints) and the completed R9 Report Acceptance Checklist; commit checkboxes remain unexecuted."
+        }
+      ],
+      "limitations": [
+        {
+          "code": "auth_bridge_pilot_ci_deployment_live_not_accepted",
+          "detail": "real report domain and Feishu-to-Web auth bridge (RP-D1 unapproved, no clickable links), Shadow/Pilot, CI, deployment, live environments and production migrator identity are not evaluated; historical report/pilot acceptance remains disputed",
+          "blocks_live_acceptance": true
+        }
+      ]
     }
   ]
 }

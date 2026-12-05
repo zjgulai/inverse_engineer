@@ -28,8 +28,8 @@ description: GTM Research Agent 部署配置 SOP。包含所有环境变量清�
 | `FEISHU_VERIFICATION_TOKEN` | 事件验证 Token | 飞书开放平台 → 事件订阅 → 事件订阅安全设置 | `xxxxxxxxxxxxxxxx` |
 
 `FEISHU_TENANT_KEY` 必须由获批的企业管理员通过安全渠道交付并绑定明确 tenant
-Owner。不得为了发现该值先用占位符启动 WebSocket，也不得在当前 M0 阶段调用
-Feishu API。真实连接只能在独立 Live gate 获批后执行。
+Owner。不得为了发现该值先用占位符启动 WebSocket，也不得在获得独立 Live gate
+批准前调用 Feishu API。真实连接只能在独立 Live gate 获批后执行。
 
 > **注意：** `APP_ENV=production` 时系统强制 `FEISHU_SECURITY_MODE=strict`，否则服务拒绝启动。生产部署时不得使用 `audit` 或 `compat`。
 
@@ -336,11 +336,20 @@ migrator。历史 frozen quality JSON 只能作为 synthetic fixture 诊断，�
 当前部署绿色证明。所有 quality/preflight 持久输出都只能写到 Git 已忽略的
 `artifacts/`。
 
+**0019 回滚边界（迁移前必须向 rollback Owner 确认）：**
+`0019_m1a_report_integrity` 的 `downgrade()` 拒绝非 `_test` 结尾的库名，且四张
+report lineage 表任一非空时拒绝（`0019 report lineage facts are nonempty;
+forward fix is required`）。生产对 0019 的回滚语义是 forward fix（追加纠正
+migration），不是 downgrade。迁移现场先做 asyncpg 逻辑清单备份（本机
+`pg_dump` 不可用；样例格式见仓库 `.audit/dev-pre-0019.sql`），迁移演练按
+[`incident-and-rollback-runbook.md`](incident-and-rollback-runbook.md)
+"0019 Report Migration 回滚边界"的一次性 `_test` 库回放配方执行。
+
 ---
 
 ## 五、启动命令
 
-以下命令仅供未来已批准的 Deployment window 使用。当前 M0 阶段禁止执行；只有
+以下命令仅供未来已批准的 Deployment window 使用。当前禁止执行；只有
 CI、Deployment approval、迁移、rollback 与进程监管证据齐全后才能按顺序启动：
 
 ```bash
@@ -356,7 +365,14 @@ rtk .venv/bin/python -m celery -A app.tasks.celery_app beat \
   --loglevel=info
 ```
 
-**健康检查地址：** `GET http://localhost:8000/healthz`
+**consumer 注册边界：** 部署 composition 必须显式注册全部 runtime consumer
+（含 report staleness 的 `gtm.invalidate_knowledge` 与卡片渲染 consumer）。
+未注册的 task 名 publisher 会 fail closed 拒绝发送；不得在未注册的情况下
+假设 staleness 传播或卡片发布在运行。
+
+**健康检查地址：** `GET http://localhost:8000/health/live`（liveness）与
+`GET http://localhost:8000/health/ready`（readiness，探测 postgres/redis；
+代码中没有 `/healthz` 路由）。
 
 ---
 
