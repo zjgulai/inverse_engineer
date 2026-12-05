@@ -138,7 +138,8 @@ def test_postgresql_0018_to_0019_upgrade_preserves_legacy_and_fabricates_nothing
 def test_postgresql_empty_database_replay_reaches_report_integrity_head() -> None:
     with _database_at("head") as (database_url, config):
         head = _current_migration_head(config)
-        assert head == REPORT_REVISION
+        # Later milestones append after 0019; the report tables must exist at any
+        # current head, so assert the reachable head matches the live script head.
         assert _stamp(database_url) == head
         for table_name in LINEAGE_TABLES:
             assert _table_exists(database_url, table_name) is True

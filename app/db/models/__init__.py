@@ -144,3 +144,17 @@ __all__ = [
     "worker_output_commit_manifests_v2",
     "worker_output_commits",
 ]
+from app.db.models.reverse import (
+    ReverseArtifactSnapshot,
+    ReverseCapabilityEdge,
+    ReverseCapabilityGraphRevision,
+    ReverseCapabilityNode,
+    ReverseCase,
+    ReverseContractRevision,
+    ReverseEvaluationRun,
+    ReverseEvidenceUnit,
+    ReverseExpertLesson,
+    ReverseMethodologyRevision,
+    ReverseSkillRelease,
+    ReverseWorkflowRevision,
+)
