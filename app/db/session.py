@@ -42,7 +42,7 @@ def _try_serialize_jsonb_payload_value(payload: Any) -> str | None:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-@event.listens_for(Engine, "before_cursor_execute")
+@event.listens_for(Engine, "before_cursor_execute", retval=True)
 def serialize_payload_parameter(
     dbapi_connection: Any,
     cursor: Any,
@@ -50,19 +50,26 @@ def serialize_payload_parameter(
     parameters: Any,
     context: Any,
     executemany: bool,
-) -> None:
+) -> tuple[Any, Any]:
+    """Serialize nested dict payload values asyncpg cannot bind for JSONB.
+
+    Registered with retval=True, and a retval listener must always return the
+    (statement, parameters) pair: SQLAlchemy unpacks the return value, so a
+    None return fails the execution. Unchanged input passes through as-is.
+    """
+
     if executemany and isinstance(parameters, (list, tuple)):
         compiled = getattr(context, "compiled", None)
         positiontup = getattr(compiled, "positiontup", None) if compiled else None
         if not positiontup:
-            return
+            return statement, parameters
         try:
             payload_index = positiontup.index("payload")
         except ValueError:
-            return
+            return statement, parameters
         if payload_index < 0:
-            return
-        rows = []
+            return statement, parameters
+        rows: list[Any] = []
         updated = False
         for row in parameters:
             if isinstance(row, dict):
@@ -94,23 +101,23 @@ def serialize_payload_parameter(
                 rows.append(row)
         if updated:
             return statement, rows
-        return
+        return statement, parameters
 
     if isinstance(parameters, (list, tuple)):
         compiled = getattr(context, "compiled", None)
         positiontup = getattr(compiled, "positiontup", None) if compiled else None
         if not positiontup:
-            return
+            return statement, parameters
         try:
             payload_index = positiontup.index("payload")
         except ValueError:
-            return
+            return statement, parameters
         if payload_index < 0 or payload_index >= len(parameters):
-            return
+            return statement, parameters
         payload = parameters[payload_index]
         serialized = _try_serialize_jsonb_payload_value(payload)
         if serialized is None:
-            return
+            return statement, parameters
         if isinstance(parameters, tuple):
             parameters = list(parameters)
         parameters[payload_index] = serialized
@@ -119,9 +126,9 @@ def serialize_payload_parameter(
     if isinstance(parameters, dict):
         payload = parameters.get("payload")
         serialized = _try_serialize_jsonb_payload_value(payload)
-        if serialized is None:
-            return
-        parameters["payload"] = serialized
+        if serialized is not None:
+            parameters["payload"] = serialized
+    return statement, parameters
 
 
 def _set_application_role(engine: AsyncEngine) -> AsyncEngine:
