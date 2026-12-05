@@ -15,6 +15,7 @@ from app.core.errors import AccessDenied
 from app.db.session import create_session_factory, require_test_database_url
 from app.identity.contracts import AccessContext
 from app.identity.report_tokens import DatabaseReportAccessService
+from tests.integration.validation.test_report_staleness import _provisioned_database
 
 LOCAL_TEST_DATABASE_URL = (
     "postgresql+asyncpg://gtm_agent_test:local_only_gtm_agent_test@"
@@ -380,25 +381,221 @@ async def _exercise_report_tokens() -> None:
 
 
 def test_report_tokens_bind_user_tenant_version_scope_epoch_and_revocation() -> None:
-    previous = os.environ.get("ALEMBIC_DATABASE_URL")
-    os.environ["ALEMBIC_DATABASE_URL"] = _test_database_url()
+    with _provisioned_database() as database_url:
+        previous_test_url = os.environ.get("TEST_DATABASE_URL")
+        previous_alembic_url = os.environ.get("ALEMBIC_DATABASE_URL")
+        os.environ["TEST_DATABASE_URL"] = database_url
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        try:
+            command.downgrade(Config("alembic.ini"), "0001_identity_runtime")
+            command.upgrade(Config("alembic.ini"), "head")
+            asyncio.run(_exercise_report_tokens())
+        finally:
+            if previous_test_url is None:
+                os.environ.pop("TEST_DATABASE_URL", None)
+            else:
+                os.environ["TEST_DATABASE_URL"] = previous_test_url
+            if previous_alembic_url is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous_alembic_url
+
+
+async def _exercise_authorize_in_session(database_url: str) -> None:
+    engine = create_async_engine(database_url)
+    clock = MutableClock(datetime(2026, 8, 14, 9, 0, tzinfo=UTC))
     try:
-        async def clear_newer_revision_lineage() -> None:
-            engine = create_async_engine(_test_database_url())
+        tenant_key = f"session-{uuid4()}"
+        user_id = uuid4()
+        session_id = uuid4()
+        task_id = uuid4()
+        report_id = uuid4()
+        grant_id = uuid4()
+        content_hash = "a" * 64
+        async with engine.begin() as connection:
+            tenant_id = (
+                await connection.execute(
+                    text(
+                        "INSERT INTO tenants (tenant_key, display_name) "
+                        "VALUES (:tenant_key, :tenant_key) RETURNING tenant_id"
+                    ),
+                    {"tenant_key": tenant_key},
+                )
+            ).scalar_one()
+            await connection.execute(
+                text(
+                    "INSERT INTO principals "
+                    "(tenant_key, principal_id, kind, external_key) "
+                    "VALUES (:tenant_key, :principal_id, 'user', :external_key)"
+                ),
+                {
+                    "tenant_key": tenant_key,
+                    "principal_id": user_id,
+                    "external_key": f"user-{user_id}",
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO principal_acl_epochs (tenant_key, principal_id) "
+                    "VALUES (:tenant_key, :principal_id)"
+                ),
+                {"tenant_key": tenant_key, "principal_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO sessions "
+                    "(tenant_key, session_id, chat_id, thread_key, user_id, agent_profile) "
+                    "VALUES (:tenant_key, :session_id, 'chat', 'thread', :user_id, 'default')"
+                ),
+                {
+                    "tenant_key": tenant_key,
+                    "session_id": session_id,
+                    "user_id": user_id,
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO research_tasks "
+                    "(tenant_key, task_id, session_id, ingress_event_key, task_kind, state) "
+                    "VALUES (:tenant_key, :task_id, :session_id, :event_key, "
+                    "'deep_research', 'COMPLETED')"
+                ),
+                {
+                    "tenant_key": tenant_key,
+                    "task_id": task_id,
+                    "session_id": session_id,
+                    "event_key": f"event-{task_id}",
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO reports "
+                    "(tenant_key, report_id, task_id, title, status, current_version) "
+                    "VALUES (:tenant_key, :report_id, :task_id, 'Session test', 'ready', 1)"
+                ),
+                {"tenant_key": tenant_key, "report_id": report_id, "task_id": task_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO report_versions "
+                    "(tenant_key, report_id, version, content_hash, artifact_key, "
+                    "media_type, status) "
+                    "VALUES (:tenant_key, :report_id, 1, :content_hash, "
+                    ":artifact_key, 'text/html', 'ready')"
+                ),
+                {
+                    "tenant_key": tenant_key,
+                    "report_id": report_id,
+                    "content_hash": content_hash,
+                    "artifact_key": f"reports/{report_id}/1.html",
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO report_grants "
+                    "(tenant_key, grant_id, report_id, principal_id, scope, "
+                    "acl_epoch_at_issue) "
+                    "VALUES (:tenant_key, :grant_id, :report_id, :principal_id, "
+                    "'content', 0)"
+                ),
+                {
+                    "tenant_key": tenant_key,
+                    "grant_id": grant_id,
+                    "report_id": report_id,
+                    "principal_id": user_id,
+                },
+            )
+
+        access = AccessContext(
+            tenant_key=tenant_key,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            chat_principal_id=None,
+            credential_id=None,
+            acl_epoch=0,
+        )
+        session_factory = create_session_factory(engine)
+        service = DatabaseReportAccessService(
+            session_factory,
+            active_key_id="key-session",
+            peppers={"key-session": SecretStr("session-pepper-with-at-least-32-bytes!!")},
+            clock=clock,
+        )
+        token = await service.issue(
+            access=access,
+            report_id=report_id,
+            report_version=1,
+            scope="content",
+            ttl_seconds=300,
+        )
+
+        async with session_factory() as session:
+            async with session.begin():
+                authorization = await service.authorize_in_session(
+                    session,
+                    token=SecretStr(token),
+                    access=access,
+                    report_id=report_id,
+                    report_version=1,
+                    scope="content",
+                )
+        assert authorization.grant_id == grant_id
+        assert authorization.content_hash == content_hash
+        assert authorization.media_type == "text/html"
+        assert authorization.report_status == "ready"
+        assert authorization.version_status == "ready"
+        assert authorization.expires_at == datetime(2026, 8, 14, 9, 5, tzinfo=UTC)
+
+        async with session_factory() as session:
+            await session.begin()
             try:
-                async with engine.begin() as connection:
-                    await connection.execute(
-                        text("TRUNCATE TABLE source_revisions CASCADE")
+                await session.execute(
+                    text(
+                        "UPDATE report_grants SET revoked_at = :revoked_at "
+                        "WHERE tenant_key = :tenant_key AND grant_id = :grant_id"
+                    ),
+                    {
+                        "revoked_at": clock.current,
+                        "tenant_key": tenant_key,
+                        "grant_id": grant_id,
+                    },
+                )
+                with pytest.raises(AccessDenied):
+                    await service.authorize_in_session(
+                        session,
+                        token=SecretStr(token),
+                        access=access,
+                        report_id=report_id,
+                        report_version=1,
+                        scope="content",
                     )
             finally:
-                await engine.dispose()
+                await session.rollback()
+        granted = await service.authorize(
+            token=token,
+            access=access,
+            report_id=report_id,
+            report_version=1,
+            scope="content",
+        )
+        assert granted.status == "ready"
 
-        asyncio.run(clear_newer_revision_lineage())
-        command.downgrade(Config("alembic.ini"), "0001_identity_runtime")
-        command.upgrade(Config("alembic.ini"), "head")
-        asyncio.run(_exercise_report_tokens())
+        async with session_factory() as session:
+            async with session.begin():
+                for version, scope in ((2, "content"), (1, "metadata")):
+                    with pytest.raises(AccessDenied):
+                        await service.authorize_in_session(
+                            session,
+                            token=SecretStr(token),
+                            access=access,
+                            report_id=report_id,
+                            report_version=version,
+                            scope=scope,
+                        )
     finally:
-        if previous is None:
-            os.environ.pop("ALEMBIC_DATABASE_URL", None)
-        else:
-            os.environ["ALEMBIC_DATABASE_URL"] = previous
+        await engine.dispose()
+
+
+def test_authorize_in_session_authorizes_inside_caller_transaction() -> None:
+    with _provisioned_database() as database_url:
+        asyncio.run(_exercise_authorize_in_session(database_url))

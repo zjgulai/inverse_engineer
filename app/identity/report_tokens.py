@@ -5,7 +5,7 @@ import re
 import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
@@ -13,12 +13,13 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.errors import AccessDenied
-from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr
+from app.core.types import AwareUTCDateTime, ContractModel, NonEmptyStr, SHA256Hex
 from app.db.models.identity import Principal, PrincipalACLEpoch, Tenant
 from app.db.models.reports import Report, ReportAccessToken, ReportGrant, ReportVersion
 from app.identity.contracts import AccessContext, PrincipalKind
 
 ReportScope = Literal["metadata", "content"]
+_ReportStatus = Literal["draft", "ready", "partial", "failed", "stale"]
 _KEY_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -29,8 +30,19 @@ class ReportAccessGrant(ContractModel):
     report_version: int
     scope: ReportScope
     grant_id: UUID
-    status: Literal["draft", "ready", "partial", "failed", "stale"]
+    status: _ReportStatus
     expires_at: AwareUTCDateTime
+
+
+class ReportAuthorization(ContractModel):
+    """Facts one in-transaction report authorization establishes."""
+
+    grant_id: UUID
+    expires_at: AwareUTCDateTime
+    report_status: _ReportStatus
+    version_status: _ReportStatus
+    content_hash: SHA256Hex
+    media_type: NonEmptyStr
 
 
 class ReportAccessService(Protocol):
@@ -53,6 +65,19 @@ class ReportAccessService(Protocol):
         report_version: int,
         scope: ReportScope,
     ) -> ReportAccessGrant: ...
+
+    async def authorize_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        token: SecretStr,
+        access: AccessContext,
+        report_id: UUID,
+        report_version: int,
+        scope: ReportScope,
+    ) -> ReportAuthorization: ...
+
+    async def revoke(self, *, token: str, access: AccessContext) -> None: ...
 
 
 def _denied() -> AccessDenied:
@@ -154,70 +179,104 @@ class DatabaseReportAccessService:
         report_version: int,
         scope: ReportScope,
     ) -> ReportAccessGrant:
-        key_id = self._parse_token(token)
-        calculated_digest = self._digest(token, key_id)
-        now = self._now()
         async with self._session_factory() as session, session.begin():
-            await self._require_current_access(session, access)
-            token_row = (
-                await session.execute(
-                    select(ReportAccessToken).where(
-                        ReportAccessToken.tenant_key == access.tenant_key,
-                        ReportAccessToken.token_digest == calculated_digest,
-                    )
-                )
-            ).scalar_one_or_none()
-            if token_row is None or not hmac.compare_digest(
-                token_row.token_digest,
-                calculated_digest,
-            ):
-                raise _denied()
-            if (
-                token_row.pepper_key_id != key_id
-                or token_row.principal_id != access.user_id
-                or token_row.report_id != report_id
-                or token_row.report_version != report_version
-                or token_row.scope != scope
-                or token_row.acl_epoch_at_issue != access.acl_epoch
-                or token_row.revoked_at is not None
-                or token_row.expires_at <= now
-            ):
-                raise _denied()
-
-            grant = (
-                await session.execute(
-                    select(ReportGrant).where(
-                        ReportGrant.tenant_key == access.tenant_key,
-                        ReportGrant.grant_id == token_row.grant_id,
-                        ReportGrant.report_id == report_id,
-                        ReportGrant.principal_id == access.user_id,
-                        ReportGrant.scope == scope,
-                        ReportGrant.acl_epoch_at_issue == access.acl_epoch,
-                        ReportGrant.revoked_at.is_(None),
-                        or_(ReportGrant.expires_at.is_(None), ReportGrant.expires_at > now),
-                    )
-                )
-            ).scalar_one_or_none()
-            if grant is None:
-                raise _denied()
-            report, version = await self._require_report_version(
+            authorization = await self.authorize_in_session(
                 session,
-                access.tenant_key,
-                report_id,
-                report_version,
+                token=SecretStr(token),
+                access=access,
+                report_id=report_id,
+                report_version=report_version,
+                scope=scope,
             )
-            if report.status in {"failed", "stale"} or version.status in {"failed", "stale"}:
-                raise _denied()
             return ReportAccessGrant(
                 tenant_key=access.tenant_key,
                 user_id=access.user_id,
                 report_id=report_id,
                 report_version=report_version,
                 scope=scope,
-                grant_id=grant.grant_id,
-                status=version.status,
-                expires_at=token_row.expires_at,
+                grant_id=authorization.grant_id,
+                status=authorization.version_status,
+                expires_at=authorization.expires_at,
             )
+
+    async def authorize_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        token: SecretStr,
+        access: AccessContext,
+        report_id: UUID,
+        report_version: int,
+        scope: ReportScope,
+    ) -> ReportAuthorization:
+        raw_token = token.get_secret_value()
+        key_id = self._parse_token(raw_token)
+        calculated_digest = self._digest(raw_token, key_id)
+        now = self._now()
+        await self._require_locked_current_access(session, access)
+        token_row = (
+            await session.execute(
+                select(ReportAccessToken)
+                .where(
+                    ReportAccessToken.tenant_key == access.tenant_key,
+                    ReportAccessToken.token_digest == calculated_digest,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if token_row is None or not hmac.compare_digest(
+            token_row.token_digest,
+            calculated_digest,
+        ):
+            raise _denied()
+        if (
+            token_row.pepper_key_id != key_id
+            or token_row.principal_id != access.user_id
+            or token_row.report_id != report_id
+            or token_row.report_version != report_version
+            or token_row.scope != scope
+            or token_row.acl_epoch_at_issue != access.acl_epoch
+            or token_row.revoked_at is not None
+            or token_row.expires_at <= now
+        ):
+            raise _denied()
+
+        grant = (
+            await session.execute(
+                select(ReportGrant)
+                .where(
+                    ReportGrant.tenant_key == access.tenant_key,
+                    ReportGrant.grant_id == token_row.grant_id,
+                    ReportGrant.report_id == report_id,
+                    ReportGrant.principal_id == access.user_id,
+                    ReportGrant.scope == scope,
+                    ReportGrant.acl_epoch_at_issue == access.acl_epoch,
+                    ReportGrant.revoked_at.is_(None),
+                    or_(ReportGrant.expires_at.is_(None), ReportGrant.expires_at > now),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if grant is None:
+            raise _denied()
+        report, version = await self._require_locked_report_version(
+            session,
+            access.tenant_key,
+            report_id,
+            report_version,
+        )
+        if report.status == "failed" or version.status in {"draft", "failed"}:
+            raise _denied()
+        # Row statuses are CHECK-constrained in PostgreSQL; pydantic re-validates
+        # the Literal below so an out-of-domain value fails closed.
+        return ReportAuthorization(
+            grant_id=grant.grant_id,
+            expires_at=token_row.expires_at,
+            report_status=cast("_ReportStatus", report.status),
+            version_status=cast("_ReportStatus", version.status),
+            content_hash=version.content_hash,
+            media_type=version.media_type,
+        )
 
     async def revoke(self, *, token: str, access: AccessContext) -> None:
         key_id = self._parse_token(token)
@@ -304,6 +363,79 @@ class DatabaseReportAccessService:
             or (acl_epoch or 0) != access.acl_epoch
         ):
             raise _denied()
+
+    @staticmethod
+    async def _require_locked_current_access(
+        session: AsyncSession,
+        access: AccessContext,
+    ) -> None:
+        """Lock the Principal ACL epoch row, then verify the access context.
+
+        The epoch row is the serialization point for every permission change,
+        so locking it first makes a concurrent revocation either commit before
+        this check (epoch mismatch denies) or wait behind this use case.
+        """
+
+        locked_epoch = (
+            await session.execute(
+                select(PrincipalACLEpoch.acl_epoch)
+                .where(
+                    PrincipalACLEpoch.tenant_key == access.tenant_key,
+                    PrincipalACLEpoch.principal_id == access.user_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if (locked_epoch or 0) != access.acl_epoch:
+            raise _denied()
+        row = (
+            await session.execute(
+                select(Tenant.tenant_id, Principal.active, Principal.kind)
+                .join(Principal, Principal.tenant_key == Tenant.tenant_key)
+                .where(
+                    Tenant.tenant_key == access.tenant_key,
+                    Tenant.active.is_(True),
+                    Principal.principal_id == access.user_id,
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            raise _denied()
+        tenant_id, active, kind = row
+        if tenant_id != access.tenant_id or not active or kind != PrincipalKind.USER.value:
+            raise _denied()
+
+    @staticmethod
+    async def _require_locked_report_version(
+        session: AsyncSession,
+        tenant_key: str,
+        report_id: UUID,
+        report_version: int,
+    ) -> tuple[Report, ReportVersion]:
+        report = (
+            await session.execute(
+                select(Report)
+                .where(
+                    Report.tenant_key == tenant_key,
+                    Report.report_id == report_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if report is None:
+            raise _denied()
+        version = (
+            await session.execute(
+                select(ReportVersion).where(
+                    ReportVersion.tenant_key == tenant_key,
+                    ReportVersion.report_id == report_id,
+                    ReportVersion.version == report_version,
+                )
+            )
+        ).scalar_one_or_none()
+        if version is None:
+            raise _denied()
+        return report, version
 
     @staticmethod
     async def _require_report_version(
