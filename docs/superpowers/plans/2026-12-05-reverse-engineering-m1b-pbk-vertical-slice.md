@@ -107,7 +107,7 @@ workflow/evaluation/lesson/release 表；contract 与 revision append-only；art
 evidence 至少含 SourceSpan 与 epistemic 列；tenant_key 全表作用域。应用角色只授予
 SELECT/INSERT（沿用 0019 模式的 trigger/权限验收）。
 **RED:** 空库 0001→0020 回放 + `0019→0020` 升级测试先失败（含 42501 拒绝）。
-**GREEN:** 回放/升级/check 干净；app 角色拒绝 UPDATE/DELETE。
+**GREEN:** 回放/升级/check 干净；app 角色拒绝 UPDATE/DELETE。✅ 已完成（2026-12-05，migration `0020_m1b_reverse_core`，21 项 schema/migration 测试 + DB 全回归 178 通过，alembic check 钉住模型一致性）。
 **依赖门:** B1 合同冻结。
 
 ### Task B3: Artifact intake + PBK Report Adapter（As-Is 解析）
