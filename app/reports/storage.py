@@ -38,6 +38,17 @@ class ArtifactObject(StoredArtifact):
 
 
 class ArtifactStore(Protocol):
+    """Content-addressed, write-once object storage for report artifacts.
+
+    ``put_once`` is idempotent per ``(tenant_key, content_hash)``: storing
+    identical bytes with identical metadata converges on the stored object, so
+    a publish retry after a failed database commit safely reuses the orphaned
+    object. The object stays invisible to the domain until a database row
+    references it; garbage collection may delete only objects with no database
+    reference. Any other bytes or metadata under an existing key raise
+    ``ArtifactCollision`` instead of overwriting.
+    """
+
     async def put_once(
         self,
         *,

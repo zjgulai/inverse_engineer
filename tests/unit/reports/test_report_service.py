@@ -12,6 +12,7 @@ from app.reports.contracts import (
     SourceFailureCode,
     ValidationSummary,
 )
+from app.reports.renderer import ReportRenderer
 from app.research.contracts import (
     ConnectorKind,
     MarketScope,
@@ -82,7 +83,7 @@ def _claim(*, claim_id: UUID, statement: str, section: ReportSection) -> ReportC
 
 
 def _bundle(*, report_id: UUID, report_version: int) -> ReportBundle:
-    claim_id = uuid4()
+    claim_id = UUID("00000000-0000-4000-8000-000000000003")
     return ReportBundle(
         tenant_key="tenant-a",
         task_id=UUID("00000000-0000-4000-8000-000000000002"),
@@ -123,18 +124,28 @@ def _bundle(*, report_id: UUID, report_version: int) -> ReportBundle:
     )
 
 
-def test_bundle_hash_ignores_report_id_and_version() -> None:
+def test_bundle_content_hash_ignores_runtime_coordinates() -> None:
     first = _bundle(report_id=UUID("00000000-0000-4000-8000-000000000a01"), report_version=1)
     by_version = first.model_copy(update={"report_version": 7})
-    by_report = first.model_copy(update={"report_id": UUID("00000000-0000-4000-8000-000000000a02")})
+    by_audit = first.model_copy(update={"audit_id": uuid4()})
+    by_generated_at = first.model_copy(
+        update={"generated_at": _dt("2026-08-02T11:30:00+00:00")}
+    )
 
-    assert report_service._bundle_hash(first) == report_service._bundle_hash(by_version)
-    assert report_service._bundle_hash(first) == report_service._bundle_hash(by_report)
+    assert report_service.bundle_content_hash(first) == report_service.bundle_content_hash(
+        by_version
+    )
+    assert report_service.bundle_content_hash(first) == report_service.bundle_content_hash(
+        by_audit
+    )
+    assert report_service.bundle_content_hash(first) == report_service.bundle_content_hash(
+        by_generated_at
+    )
 
 
-def test_bundle_hash_changes_on_content_changes() -> None:
+def test_bundle_content_hash_changes_with_content_and_identity() -> None:
     first = _bundle(report_id=UUID("00000000-0000-4000-8000-000000000b01"), report_version=1)
-    changed = first.model_copy(
+    changed_claim = first.model_copy(
         update={
             "claims": (
                 _claim(
@@ -142,15 +153,48 @@ def test_bundle_hash_changes_on_content_changes() -> None:
                     statement="Different claim",
                     section=ReportSection.EXECUTIVE_SUMMARY,
                 ),
-            )
+            ),
+            "executive_claim_ids": (UUID("00000000-0000-4000-8000-000000000c01"),),
         }
     )
+    changed_tenant = first.model_copy(update={"tenant_key": "tenant-b"})
 
-    assert report_service._bundle_hash(first) != report_service._bundle_hash(changed)
+    assert report_service.bundle_content_hash(first) != report_service.bundle_content_hash(
+        changed_claim
+    )
+    assert report_service.bundle_content_hash(first) != report_service.bundle_content_hash(
+        changed_tenant
+    )
+
+
+def test_executive_summary_is_real_display_text() -> None:
+    bundle = _bundle(report_id=UUID("00000000-0000-4000-8000-000000000d01"), report_version=1)
+    summary = report_service.executive_summary_text(bundle)
+    bundle_hash = report_service.bundle_content_hash(bundle)
+
+    assert summary == "Primary claim"
+    assert summary != bundle_hash
+    assert summary not in bundle_hash
+
+
+def test_rendered_manifest_is_deterministic_for_the_same_bundle() -> None:
+    bundle = _bundle(report_id=UUID("00000000-0000-4000-8000-000000000e01"), report_version=1)
+    renderer = ReportRenderer()
+
+    first = renderer.render(bundle)
+    second = renderer.render(bundle)
+
+    assert first.html == second.html
+    assert first.content_sha256 == second.content_sha256
+    assert first.manifest == second.manifest
+    assert report_service.rendered_manifest_hash(first.manifest) == (
+        report_service.rendered_manifest_hash(second.manifest)
+    )
+    assert first.manifest["report_version"] == 1
 
 
 def test_report_id_for_error_supports_uuid_and_rejects_invalid() -> None:
-    report_id = UUID("00000000-0000-4000-8000-000000000e01")
+    report_id = UUID("00000000-0000-4000-8000-000000000f01")
     parsed = report_service.report_id_for_error(str(report_id))
 
     assert parsed == report_id
