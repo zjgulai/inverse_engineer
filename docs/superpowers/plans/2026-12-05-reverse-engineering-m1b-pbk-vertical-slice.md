@@ -201,7 +201,7 @@ prompt-injection/secret/任意代码/供应链 adversarial 全部 fail closed。
 **Interfaces:** 从 PBK As-Is 缺陷提炼 lesson（§6.8 全字段）；candidate→verified 需
 反例/回归验证；`promoted` 在单 Case 下禁止（状态机拒绝）。
 **RED:** 单 Case 直接晋升先失败。
-**GREEN:** ≥1 条 verified lesson 带反例与回归证据。
+**GREEN:** ≥1 条 verified lesson 带反例与回归证据。✅ 已完成（2026-12-05，8 条 candidate lesson（§6.8 全字段 + span 精确证据），1 条经反例 probe + regression run 验证为 verified；合同加固：独立 Case 含自身 case id 的 promoted 结构性拒绝；status timeline 落库（seq0 candidate / seq1 verified））。
 **依赖门:** B6 完成。
 
 ### Task B11: M1-B Acceptance
