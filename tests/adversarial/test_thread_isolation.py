@@ -1,16 +1,68 @@
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import UUID, uuid4
+from hashlib import sha256
+from json import dumps
+from typing import Any
+from uuid import UUID, uuid4, uuid5
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from app.audit.service import AuditService
 from app.connectors.contracts import SourceTier
 from app.core.types import ContractModel
+from app.db.session import (
+    create_isolated_database_engine,
+    create_session_factory,
+    require_test_database_url,
+)
+from app.evidence.contracts import (
+    ClaimEvidenceRecord,
+    ClaimRecord,
+    ClaimType,
+    EvidenceRelation,
+    ValidationState,
+)
 from app.identity.access_snapshot import AccessSnapshotUnavailable
 from app.identity.contracts import AccessContext
 from app.models.contracts import ModelBudget, ModelRequest
 from app.models.gateway import ModelGatewayFailure
+from app.reports.contracts import (
+    ReportBundle,
+    ReportClaim,
+    ReportEvidence,
+    ReportSection,
+    ValidationSummary,
+)
+from app.reports.service import DatabaseReportService
+from app.reports.storage import InMemoryArtifactStore
+from app.research.budget import BudgetSnapshot
+from app.research.contracts import (
+    ConnectorKind,
+    MarketScope,
+    PlannedSubquestion,
+    ResearchContract,
+    StopCondition,
+    TimeRange,
+)
+from app.research.dossier import (
+    DossierClaimSummary,
+    DossierStatus,
+    ResearchDossier,
+    _dossier_semantic_payload,
+    _sha256,
+)
 from app.retrieval.contracts import (
     AnswerDraft,
     AnswerOutcome,
@@ -38,6 +90,8 @@ from app.retrieval.question_rewriter import (
 from app.retrieval.rounds import RetrievalExecutionContext
 from app.retrieval.sufficiency import EvidenceItem
 from app.sessions.contracts import SessionDecisionRecord, SessionKey, SessionView
+from app.sessions.followups import DatabaseReportFollowUpService, FollowUpRequest
+from tests.integration.database_utils import temporary_test_database_url
 
 NOW = datetime(2026, 7, 30, 22, tzinfo=UTC)
 
@@ -799,3 +853,695 @@ async def test_partial_answer_model_cannot_write_a_missing_facet() -> None:
             snapshot=snapshot,
             items=(item,),
         )
+
+
+# --- R8 follow-up thread isolation against a disposable database at head ---
+
+ADVERSARY_DB_AT = datetime(2026, 8, 1, 9, 50, tzinfo=UTC)
+ADVERSARY_GENERATED_AT = datetime(2026, 8, 1, 10, 0, tzinfo=UTC)
+ADVERSARY_STATEMENT = "Observed growth in week 2"
+ADVERSARY_QUOTE = "Observed growth evidence quote"
+ADVERSARY_FORBIDDEN = (ADVERSARY_STATEMENT, ADVERSARY_QUOTE, "evidence text")
+
+
+def _adversary_database_url() -> str:
+    if os.environ.get("M1A_EVIDENCE_TEST_DATABASE_APPROVED") != "approved":
+        raise RuntimeError("M1A_EVIDENCE_TEST_DATABASE_APPROVED=approved is required")
+    database_url = os.environ.get("M1A_EVIDENCE_TEST_DATABASE_URL")
+    if database_url is None:
+        raise RuntimeError("M1A_EVIDENCE_TEST_DATABASE_URL is required")
+    return require_test_database_url(database_url)
+
+
+@contextmanager
+def _adversary_database() -> Iterator[str]:
+    with temporary_test_database_url(
+        _adversary_database_url(), "thread_isolation"
+    ) as database_url:
+        previous = os.environ.get("ALEMBIC_DATABASE_URL")
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        config = Config("alembic.ini")
+        try:
+            command.upgrade(config, "head")
+        finally:
+            if previous is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous
+        yield database_url
+
+
+def _run_adversary(scenario: Callable[[str], Awaitable[None]]) -> None:
+    with _adversary_database() as database_url:
+        asyncio.run(scenario(database_url))
+
+
+def _adv_dt(value: str) -> datetime:
+    return datetime.fromisoformat(value).replace(tzinfo=UTC)
+
+
+def _adv_canonical(value: Any) -> str:
+    return dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _adv_sha(value: str) -> str:
+    return sha256(value.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class AdversarySeed:
+    tenant_key: str
+    principal_id: UUID
+    session_a_id: UUID
+    session_b_id: UUID
+    task_id: UUID
+    report_id: UUID
+    claim_id: UUID
+    contract_id: UUID
+    dossier_id: UUID
+    source_id: UUID
+    source_revision_id: UUID
+    chunk_id: UUID
+    claim_evidence_id: UUID
+    model_run_id: UUID
+
+
+def _adv_contract(task_id: UUID) -> ResearchContract:
+    return ResearchContract.create(
+        contract_id=uuid4(),
+        task_id=task_id,
+        revision=1,
+        objective="Adversarial follow-up thread isolation",
+        decision_context="m1a-r8-adversarial",
+        markets=[MarketScope(country="US", locale="en-US", currency="USD", timezone="UTC")],
+        time_range=TimeRange(
+            start_at=_adv_dt("2026-07-01T00:00:00+00:00"),
+            end_at=_adv_dt("2026-07-31T00:00:00+00:00"),
+        ),
+        subquestions=[
+            PlannedSubquestion(
+                subquestion_id=uuid4(),
+                question="What is supported by exact evidence?",
+            )
+        ],
+        included_sources={ConnectorKind.WEB_PAGE},
+        excluded_sources=set(),
+        estimated_minutes_low=5,
+        estimated_minutes_high=20,
+        max_cost_usd=Decimal("5.00"),
+        max_wall_minutes=30,
+        source_budget=30,
+        max_expansion_rounds=2,
+        stop_conditions={StopCondition.EVIDENCE_SUFFICIENT},
+        access_limitations=[],
+        approver_user_ids={uuid4()},
+        approval_expires_at=_adv_dt("2026-12-31T23:59:59+00:00"),
+    )
+
+
+def _adv_dossier(
+    *,
+    tenant_key: str,
+    task_id: UUID,
+    dossier_id: UUID,
+    claim_id: UUID,
+    statement: str,
+) -> ResearchDossier:
+    return ResearchDossier(
+        tenant_key=tenant_key,
+        dossier_id=dossier_id,
+        dossier_revision=1,
+        task_id=task_id,
+        research_contract_revision=1,
+        evidence_bundle_version=1,
+        task_status=DossierStatus.COMPLETED,
+        executive_summary_claim_ids=(claim_id,),
+        body_claim_ids=(),
+        excluded_claim_ids=(),
+        claim_summaries=(
+            DossierClaimSummary(
+                claim_id=claim_id,
+                statement=statement,
+                confidence="high",
+                validation_state="supported",
+            ),
+        ),
+        missing_sources=(),
+        gaps=(),
+        unresolved_contradictions=(),
+        budget=BudgetSnapshot(
+            task_id=task_id,
+            max_cost_usd=Decimal("5.00"),
+            reserved_cost_usd=Decimal("0.00"),
+            spent_cost_usd=Decimal("0.00"),
+            remaining_cost_usd=Decimal("5.00"),
+            source_limit=30,
+            reserved_source_slots=0,
+            consumed_source_slots=0,
+            remaining_source_slots=30,
+        ),
+        stop_reason="evidence_sufficient",
+        data_cutoff_at=ADVERSARY_DB_AT,
+    )
+
+
+def _adv_claim_record(*, task_id: UUID, claim_id: UUID, statement: str) -> ClaimRecord:
+    return ClaimRecord(
+        claim_id=claim_id,
+        task_id=task_id,
+        claim_type=ClaimType.FACT,
+        statement=statement,
+        subject_entity_ids=[],
+        metric_definition_id=None,
+        event_time_start=None,
+        event_time_end=None,
+        valid_until=None,
+        confidence_level="high",
+        validation_state=ValidationState.SUPPORTED,
+        created_by_worker="qa",
+        model_run_id=uuid4(),
+    )
+
+
+def _adv_bundle(
+    *,
+    tenant_key: str,
+    task_id: UUID,
+    report_id: UUID,
+    contract: ResearchContract,
+    dossier: ResearchDossier,
+    claim_id: UUID,
+    statement: str,
+    seed: AdversarySeed,
+) -> ReportBundle:
+    claim = _adv_claim_record(task_id=task_id, claim_id=claim_id, statement=statement)
+    return ReportBundle(
+        tenant_key=tenant_key,
+        task_id=task_id,
+        report_id=report_id,
+        report_version=1,
+        audit_id=uuid4(),
+        research_contract=contract,
+        generated_at=ADVERSARY_GENERATED_AT,
+        data_cutoff_at=ADVERSARY_DB_AT,
+        executive_claim_ids=(claim_id,),
+        claims=(
+            ReportClaim(
+                claim=claim,
+                section=ReportSection.EXECUTIVE_SUMMARY,
+                order=0,
+                evidence=(
+                    ClaimEvidenceRecord(
+                        claim_evidence_id=seed.claim_evidence_id,
+                        tenant_key=tenant_key,
+                        claim_id=claim_id,
+                        chunk_id=seed.chunk_id,
+                        relation=EvidenceRelation.SUPPORTS,
+                        root_source_id=seed.source_id,
+                        entailment_verified=True,
+                        evidence_valid=True,
+                        numeric_reproduced=None,
+                    ),
+                ),
+            ),
+        ),
+        evidence_map=(
+            ReportEvidence(
+                claim_evidence_id=seed.claim_evidence_id,
+                claim_id=claim_id,
+                chunk_id=seed.chunk_id,
+                source_id=seed.source_id,
+                source_revision_id=seed.source_revision_id,
+                root_source_id=seed.source_id,
+                source_locator="https://example.test/source",
+                locator_span="line-1",
+                quote=ADVERSARY_QUOTE,
+            ),
+        ),
+        validation_summary=ValidationSummary(
+            publishable_claims=1,
+            supported_claims=1,
+            contested_claims=0,
+            insufficient_claims=0,
+            rejected_claims=0,
+            stale_claims=0,
+            missing_sources=0,
+        ),
+    )
+
+
+async def _adv_insert_dossier_version(
+    connection: Any,
+    dossier: ResearchDossier,
+    *,
+    task_id: UUID,
+    contract_id: UUID,
+) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO research_dossier_versions (tenant_key, task_id, version, dossier_id, "
+            "contract_id, contract_revision, evidence_bundle_version, task_status, "
+            "dossier_payload, dossier_hash, data_cutoff_at) "
+            "VALUES (:t, :task, 1, :dossier, :contract, 1, 1, 'COMPLETED', "
+            "CAST(:payload AS jsonb), :hash, :cutoff)"
+        ),
+        {
+            "t": dossier.tenant_key,
+            "task": task_id,
+            "dossier": dossier.dossier_id,
+            "contract": contract_id,
+            "payload": _adv_canonical(dossier.model_dump(mode="json")),
+            "hash": _sha256(_dossier_semantic_payload(dossier)),
+            "cutoff": dossier.data_cutoff_at,
+        },
+    )
+
+
+async def _seed_adversary(engine: AsyncEngine, *, tenant_key: str) -> AdversarySeed:
+    task_id = uuid4()
+    principal_id = uuid4()
+    session_a_id = uuid4()
+    session_b_id = uuid4()
+    claim_id = uuid4()
+    report_id = uuid4()
+    contract = _adv_contract(task_id)
+    dossier_id = uuid5(task_id, f"m1a-research-dossier:{tenant_key}")
+    model_run_id = uuid4()
+    source_id = uuid4()
+    source_revision_id = uuid4()
+    chunk_id = uuid4()
+    claim_evidence_id = uuid4()
+    dossier = _adv_dossier(
+        tenant_key=tenant_key,
+        task_id=task_id,
+        dossier_id=dossier_id,
+        claim_id=claim_id,
+        statement=ADVERSARY_STATEMENT,
+    )
+
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO tenants (tenant_key, display_name) VALUES (:t, :t)"),
+            {"t": tenant_key},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO principals (tenant_key, principal_id, kind, external_key) "
+                "VALUES (:t, :p, 'user', :ext)"
+            ),
+            {"t": tenant_key, "p": principal_id, "ext": f"user-{principal_id}"},
+        )
+        await connection.execute(
+            text("INSERT INTO principal_acl_epochs (tenant_key, principal_id) VALUES (:t, :p)"),
+            {"t": tenant_key, "p": principal_id},
+        )
+        for session_id, thread_key in ((session_a_id, "thread-a"), (session_b_id, "thread-b")):
+            await connection.execute(
+                text(
+                    "INSERT INTO sessions (tenant_key, session_id, chat_id, thread_key, "
+                    "user_id, agent_profile) VALUES (:t, :s, 'chat', :thread, :p, 'default')"
+                ),
+                {"t": tenant_key, "s": session_id, "thread": thread_key, "p": principal_id},
+            )
+        await connection.execute(
+            text(
+                "INSERT INTO research_tasks (tenant_key, task_id, session_id, "
+                "ingress_event_key, task_kind, state) "
+                "VALUES (:t, :task, :s, :event, 'deep_research', 'COMPLETED')"
+            ),
+            {
+                "t": tenant_key,
+                "task": task_id,
+                "s": session_a_id,
+                "event": f"event-{task_id}",
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO model_runs (tenant_key, model_run_id, request_id, task_id, "
+                "provider, model_name, status, prompt_template_version, input_hash, "
+                "started_at, finished_at, latency_ms, model_revision, "
+                "structured_output_valid, output_hash) "
+                "VALUES (:t, :run, :request, :task, 'test', 'model', 'succeeded', "
+                "'prompt@1', :input_hash, :started_at, :finished_at, 12, 'rev-1', true, "
+                ":output_hash)"
+            ),
+            {
+                "t": tenant_key,
+                "run": model_run_id,
+                "request": uuid4(),
+                "task": task_id,
+                "input_hash": _adv_sha("prompt"),
+                "started_at": _adv_dt("2026-08-01T09:00:00+00:00"),
+                "finished_at": _adv_dt("2026-08-01T09:00:00+00:00"),
+                "output_hash": _adv_sha("model-output"),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO claims (tenant_key, claim_id, task_id, claim_type, statement, "
+                "confidence_level, validation_state, created_by_worker, model_run_id) "
+                "VALUES (:t, :claim, :task, 'fact', :statement, 'high', 'supported', "
+                "'qa', :run)"
+            ),
+            {
+                "t": tenant_key,
+                "claim": claim_id,
+                "task": task_id,
+                "statement": ADVERSARY_STATEMENT,
+                "run": model_run_id,
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO sources (tenant_key, source_id, connector_name, external_id, "
+                "source_locator, source_tier, status) VALUES "
+                "(:t, :source_id, 'web', :external_id, 'https://example.test/source', "
+                "'T2', 'active')"
+            ),
+            {"t": tenant_key, "source_id": source_id, "external_id": f"web-{source_id}"},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO source_revisions (tenant_key, source_revision_id, source_id, "
+                "revision_fingerprint, source_hash, captured_at, status, media_type) VALUES "
+                "(:t, :revision_id, :source_id, :fingerprint, :source_hash, "
+                "statement_timestamp(), 'active', 'text/html')"
+            ),
+            {
+                "t": tenant_key,
+                "revision_id": source_revision_id,
+                "source_id": source_id,
+                "fingerprint": _adv_sha("native-revision-1"),
+                "source_hash": _adv_sha("source-body-1"),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO chunks (tenant_key, chunk_id, source_revision_id, status, "
+                "locator, spans, locator_hash, content_hash, content_text, untrusted_content) "
+                "VALUES (:t, :chunk_id, :revision_id, 'active', CAST(:locator AS jsonb), "
+                "CAST(:spans AS jsonb), :locator_hash, :content_hash, 'evidence text', true)"
+            ),
+            {
+                "t": tenant_key,
+                "chunk_id": chunk_id,
+                "revision_id": source_revision_id,
+                "locator": '{"kind":"line"}',
+                "spans": '[{"start":1,"end":1}]',
+                "locator_hash": _adv_sha("locator-1"),
+                "content_hash": _adv_sha("chunk-body-1"),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO claim_evidence (tenant_key, claim_evidence_id, claim_id, "
+                "chunk_id, relation, root_source_id, entailment_verified, evidence_valid) "
+                "VALUES (:t, :ce, :claim, :chunk, 'supports', :source_id, true, true)"
+            ),
+            {
+                "t": tenant_key,
+                "ce": claim_evidence_id,
+                "claim": claim_id,
+                "chunk": chunk_id,
+                "source_id": source_id,
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_contracts (tenant_key, contract_id, task_id) "
+                "VALUES (:t, :contract, :task)"
+            ),
+            {"t": tenant_key, "contract": contract.contract_id, "task": task_id},
+        )
+        contract_payload = _adv_canonical(contract.model_dump(mode="json"))
+        await connection.execute(
+            text(
+                "INSERT INTO research_contract_revisions (tenant_key, task_id, contract_id, "
+                "revision, contract_hash, contract_payload) "
+                "VALUES (:t, :task, :contract, 1, :hash, CAST(:payload AS jsonb))"
+            ),
+            {
+                "t": tenant_key,
+                "task": task_id,
+                "contract": contract.contract_id,
+                "hash": _adv_sha(contract_payload),
+                "payload": contract_payload,
+            },
+        )
+        acl_run_id = uuid4()
+        await connection.execute(
+            text(
+                "INSERT INTO acl_check_runs (tenant_key, acl_check_run_id, user_id, "
+                "credential_id, acl_epoch, status, started_at) "
+                "VALUES (:t, :run_id, :user_id, :credential_id, 0, 'running', :started_at)"
+            ),
+            {
+                "t": tenant_key,
+                "run_id": acl_run_id,
+                "user_id": principal_id,
+                "credential_id": uuid4(),
+                "started_at": _adv_dt("2026-08-01T09:30:00+00:00"),
+            },
+        )
+        await connection.execute(
+            text(
+                "UPDATE acl_check_runs SET status = 'succeeded', fingerprint = :fingerprint, "
+                "completed_at = :completed_at "
+                "WHERE tenant_key = :t AND acl_check_run_id = :run_id"
+            ),
+            {
+                "t": tenant_key,
+                "run_id": acl_run_id,
+                "fingerprint": _adv_sha(""),
+                "completed_at": _adv_dt("2026-08-01T09:30:01+00:00"),
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO research_evidence_bundle_versions (tenant_key, task_id, "
+                "evidence_bundle_version, bundle_hash, acl_snapshot_id, index_generation) "
+                "VALUES (:t, :task, 1, :hash, :snapshot, 0)"
+            ),
+            {
+                "t": tenant_key,
+                "task": task_id,
+                "hash": _adv_sha("evidence-bundle"),
+                "snapshot": acl_run_id,
+            },
+        )
+        await _adv_insert_dossier_version(
+            connection, dossier, task_id=task_id, contract_id=contract.contract_id
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO reports (tenant_key, report_id, task_id, title, status, "
+                "current_version, row_version) "
+                "VALUES (:t, :report, :task, 'R8 adversarial test', 'draft', 0, 1)"
+            ),
+            {"t": tenant_key, "report": report_id, "task": task_id},
+        )
+
+    return AdversarySeed(
+        tenant_key=tenant_key,
+        principal_id=principal_id,
+        session_a_id=session_a_id,
+        session_b_id=session_b_id,
+        task_id=task_id,
+        report_id=report_id,
+        claim_id=claim_id,
+        contract_id=contract.contract_id,
+        dossier_id=dossier_id,
+        source_id=source_id,
+        source_revision_id=source_revision_id,
+        chunk_id=chunk_id,
+        claim_evidence_id=claim_evidence_id,
+        model_run_id=model_run_id,
+    )
+
+
+async def _adv_publish(engine: AsyncEngine, seed: AdversarySeed) -> None:
+    bundle = _adv_bundle(
+        tenant_key=seed.tenant_key,
+        task_id=seed.task_id,
+        report_id=seed.report_id,
+        contract=_adv_contract(seed.task_id),
+        dossier=_adv_dossier(
+            tenant_key=seed.tenant_key,
+            task_id=seed.task_id,
+            dossier_id=seed.dossier_id,
+            claim_id=seed.claim_id,
+            statement=ADVERSARY_STATEMENT,
+        ),
+        claim_id=seed.claim_id,
+        statement=ADVERSARY_STATEMENT,
+        seed=seed,
+    )
+    session_factory = create_session_factory(engine)
+    service = DatabaseReportService(
+        session_factory=session_factory,
+        artifact_store=InMemoryArtifactStore(),
+        audit_service=AuditService(session_factory),
+    )
+    await service.publish(
+        bundle=bundle,
+        expected_report_row_version=1,
+        idempotency_key="adversary-v1",
+    )
+
+
+async def _adv_scalar(engine: AsyncEngine, sql: str, params: dict[str, Any]) -> Any:
+    async with engine.connect() as connection:
+        return await connection.scalar(text(sql), params)
+
+
+async def _adv_rows(engine: AsyncEngine, sql: str, params: dict[str, Any]) -> list[Any]:
+    async with engine.connect() as connection:
+        return (await connection.execute(text(sql), params)).all()
+
+
+def _adv_request(seed: AdversarySeed, *, thread_key: str, **overrides: Any) -> FollowUpRequest:
+    values: dict[str, Any] = {
+        "session_key": SessionKey(
+            tenant_key=seed.tenant_key,
+            chat_id="chat",
+            thread_key=thread_key,
+            user_id=seed.principal_id,
+            agent_profile="default",
+        ),
+        "original_session_id": seed.session_a_id,
+        "original_thread_key": "thread-a",
+        "question": "Give me the same report for my thread",
+    }
+    values.update(overrides)
+    return FollowUpRequest.model_validate(values)
+
+
+async def _scenario_forged_session_id_cannot_borrow_context(database_url: str) -> None:
+    owner_engine = create_async_engine(database_url)
+    seed = await _seed_adversary(owner_engine, tenant_key=f"r8-adv-forged-{uuid4()}")
+    context_a = {"report_ids": [str(seed.report_id)]}
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sessions SET working_context = CAST(:ctx AS jsonb) "
+                "WHERE tenant_key = :t AND session_id = :s"
+            ),
+            {"t": seed.tenant_key, "s": seed.session_a_id, "ctx": _adv_canonical(context_a)},
+        )
+    service = DatabaseReportFollowUpService(
+        session_factory=create_session_factory(create_isolated_database_engine(database_url))
+    )
+    try:
+        borrowed = await service.handle(
+            _adv_request(seed, thread_key="thread-b", original_session_id=seed.session_a_id)
+        )
+        assert borrowed.decision.mode == "reject"
+        assert borrowed.decision.reason_code == "cross_thread"
+        assert borrowed.decision.requires_new_task is True
+
+        fabricated = await service.handle(
+            _adv_request(
+                seed,
+                thread_key="thread-b",
+                original_session_id=uuid4(),
+                explicit_report_id=seed.report_id,
+                explicit_report_version=1,
+            )
+        )
+        assert fabricated.decision.mode == "reject"
+        assert fabricated.decision.reason_code == "uncertain"
+        assert fabricated.decision.requires_new_task is False
+
+        assert await _adv_scalar(
+            owner_engine,
+            "SELECT working_context FROM sessions WHERE tenant_key = :t AND session_id = :s",
+            {"t": seed.tenant_key, "s": seed.session_a_id},
+        ) == context_a
+        assert await _adv_scalar(
+            owner_engine,
+            "SELECT working_context FROM sessions WHERE tenant_key = :t AND session_id = :s",
+            {"t": seed.tenant_key, "s": seed.session_b_id},
+        ) == {}
+        assert await _adv_scalar(
+            owner_engine,
+            "SELECT count(*) FROM research_tasks WHERE tenant_key = :t",
+            {"t": seed.tenant_key},
+        ) == 1
+    finally:
+        await owner_engine.dispose()
+
+
+async def _scenario_no_body_crosses_threads_in_persisted_state(database_url: str) -> None:
+    owner_engine = create_async_engine(database_url)
+    seed = await _seed_adversary(owner_engine, tenant_key=f"r8-adv-leak-{uuid4()}")
+    await _adv_publish(owner_engine, seed)
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO report_grants (tenant_key, report_id, principal_id, scope, "
+                "acl_epoch_at_issue) VALUES (:t, :r, :p, 'content', 0)"
+            ),
+            {"t": seed.tenant_key, "r": seed.report_id, "p": seed.principal_id},
+        )
+        await connection.execute(
+            text(
+                "UPDATE sessions SET working_context = CAST(:ctx AS jsonb) "
+                "WHERE tenant_key = :t AND session_id = :s"
+            ),
+            {
+                "t": seed.tenant_key,
+                "s": seed.session_a_id,
+                "ctx": _adv_canonical({"report_ids": [str(seed.report_id)]}),
+            },
+        )
+    service = DatabaseReportFollowUpService(
+        session_factory=create_session_factory(create_isolated_database_engine(database_url))
+    )
+    try:
+        result = await service.handle(
+            _adv_request(
+                seed,
+                thread_key="thread-b",
+                explicit_report_id=seed.report_id,
+                explicit_report_version=1,
+            )
+        )
+        assert result.decision.mode == "reuse"
+        assert result.decision.reason_code == "cross_thread"
+
+        contexts = await _adv_rows(
+            owner_engine,
+            "SELECT session_id, working_context FROM sessions WHERE tenant_key = :t",
+            {"t": seed.tenant_key},
+        )
+        decisions = await _adv_rows(
+            owner_engine,
+            "SELECT session_id, decision_value FROM session_decisions WHERE tenant_key = :t",
+            {"t": seed.tenant_key},
+        )
+        leaked = []
+        for session_id, payload in (*contexts, *decisions):
+            serialized = _adv_canonical(payload)
+            for forbidden in ADVERSARY_FORBIDDEN:
+                if forbidden in serialized:
+                    leaked.append((str(session_id), forbidden))
+        assert leaked == []
+        thread_b_context = await _adv_scalar(
+            owner_engine,
+            "SELECT working_context FROM sessions WHERE tenant_key = :t AND session_id = :s",
+            {"t": seed.tenant_key, "s": seed.session_b_id},
+        )
+        assert thread_b_context == {"report_ids": [str(seed.report_id)]}
+        for entry in thread_b_context["report_ids"]:
+            UUID(entry)
+    finally:
+        await owner_engine.dispose()
+
+
+def test_forged_session_id_cannot_borrow_another_threads_context() -> None:
+    _run_adversary(_scenario_forged_session_id_cannot_borrow_context)
+
+
+def test_no_report_body_crosses_threads_in_persisted_state() -> None:
+    _run_adversary(_scenario_no_body_crosses_threads_in_persisted_state)
