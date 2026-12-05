@@ -92,48 +92,69 @@ async def _exercise_session_service() -> None:
         variant_sessions = [await service.load_or_create(variant) for variant in variants]
         assert len({original.session_id, *(item.session_id for item in variant_sessions)}) == 6
 
-        updated = await service.replace_working_context_references(
-            tenant_a,
-            original.session_id,
-            expected_row_version=1,
-            references={
-                "source_ids": [str(uuid4())],
-                "task_ids": [str(uuid4())],
-                "last_intent": "compare_segments",
-            },
-        )
+        session_factory = create_session_factory(engine)
+
+        async with session_factory() as session, session.begin():
+            updated = await service.merge_working_context_references_in_session(
+                session,
+                tenant_a,
+                original.session_id,
+                expected_row_version=1,
+                append_task_ids=(uuid4(),),
+            )
         assert updated.row_version == 2
-        assert updated.working_context["last_intent"] == "compare_segments"
+        assert len(updated.working_context["task_ids"]) == 1
         untouched_thread = await service.load_or_create(variants[1])
         assert untouched_thread.working_context == {}
 
         with pytest.raises(InvalidTransition):
-            await service.replace_working_context_references(
-                tenant_a,
-                original.session_id,
-                expected_row_version=1,
-                references={"last_intent": "stale-write"},
+            async with session_factory() as session, session.begin():
+                await service.merge_working_context_references_in_session(
+                    session,
+                    tenant_a,
+                    original.session_id,
+                    expected_row_version=1,
+                    append_task_ids=(uuid4(),),
+                )
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "UPDATE sessions SET working_context = "
+                    "CAST(:raw AS jsonb) WHERE tenant_key = :tenant_key "
+                    "AND session_id = :session_id"
+                ),
+                {
+                    "raw": '{"raw_messages": ["unbounded"]}',
+                    "tenant_key": tenant_a,
+                    "session_id": str(original.session_id),
+                },
             )
         with pytest.raises(ValueError, match="raw chat history"):
-            await service.replace_working_context_references(
+            async with session_factory() as session, session.begin():
+                await service.merge_working_context_references_in_session(
+                    session,
+                    tenant_a,
+                    original.session_id,
+                    expected_row_version=2,
+                    append_task_ids=(uuid4(),),
+                )
+
+        async with session_factory() as session, session.begin():
+            await service.append_decision_in_session(
+                session,
                 tenant_a,
                 original.session_id,
-                expected_row_version=2,
-                references={"raw_messages": ["unbounded"]},
+                decision_key="target_market",
+                decision_value={"value": "US"},
             )
-
-        await service.append_decision(
-            tenant_a,
-            original.session_id,
-            decision_key="target_market",
-            decision_value={"value": "US"},
-        )
-        await service.append_decision(
-            tenant_a,
-            original.session_id,
-            decision_key="target_market",
-            decision_value={"value": "EU"},
-        )
+        async with session_factory() as session, session.begin():
+            await service.append_decision_in_session(
+                session,
+                tenant_a,
+                original.session_id,
+                decision_key="target_market",
+                decision_value={"value": "EU"},
+            )
         decisions = await service.list_decisions(tenant_a, original.session_id)
         assert [item.decision_value for item in decisions] == [
             {"value": "US"},

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -185,54 +185,6 @@ class DatabaseSessionService:
         row.row_version = expected_row_version + 1
         await session.flush()
         return view
-
-    async def replace_working_context_references(
-        self,
-        tenant_key: str,
-        session_id: UUID,
-        *,
-        expected_row_version: int,
-        references: dict[str, Any],
-    ) -> SessionView:
-        unknown_keys = references.keys() - _ALLOWED_WORKING_CONTEXT_KEYS
-        if unknown_keys:
-            raise ValueError("working context cannot contain raw chat history")
-        async with self._session_factory() as session, session.begin():
-            row = (
-                await session.execute(
-                    update(Session)
-                    .where(
-                        Session.tenant_key == tenant_key,
-                        Session.session_id == session_id,
-                        Session.row_version == expected_row_version,
-                    )
-                    .values(
-                        working_context=references,
-                        row_version=Session.row_version + 1,
-                    )
-                    .returning(Session)
-                )
-            ).scalar_one_or_none()
-            if row is None:
-                raise _optimistic_conflict()
-            return _view(row)
-
-    async def append_decision(
-        self,
-        tenant_key: str,
-        session_id: UUID,
-        *,
-        decision_key: str,
-        decision_value: dict[str, Any],
-    ) -> SessionDecisionRecord:
-        async with self._session_factory() as session, session.begin():
-            return await self.append_decision_in_session(
-                session,
-                tenant_key,
-                session_id,
-                decision_key=decision_key,
-                decision_value=decision_value,
-            )
 
     async def append_decision_in_session(
         self,
