@@ -38,6 +38,17 @@ Migration 起点为 `0020`（head 现为 `0019_m1a_report_integrity`）。
 
 ## 2. 决策门（未批准前对应 Task 不得开始）
 
+> **批准记录（2026-12-05，用户批准）：**
+> - **B-D1（= P-D3）已批准**：M1-A 三项 accepted_offline 证据经评审，批准按本计划开始
+>   Reverse Core 实施（每 Task 先 RED 后 GREEN）。
+> - **B-D2 已批准（默认范围）**：PBK 报告为私有 Case 输入；静态解析、无网络、无动态
+>   执行；产物不外发；保留期跟随租户默认策略。
+> - **B-D3 已批准（默认）**：专家审批人为用户本人，审批以 receipt 落库。
+> - **B-D4 已批准（本地边界）**：PBK 解析用确定性 HTML parser（无模型调用）；
+>   fresh-agent 用本地 agent 会话、无网络、独立审批记录。
+> - **B-D5 已批准（暂无新样本）**：泛化维度保持 `NOT_EVALUATED`，加权总分按已评估
+>   维度如实披露且 Release 不得发生；用户提供未见 PBK 报告后补评。
+
 - **B-D1（= P-D3）M1-B start**：用户评审 M1-A 三项 Acceptance 后批准 Reverse Core
   实施。用户指示"继续处理 M1-B"即触发本评审；实施开始前需在计划上记录批准。
 - **B-D2 RG0 Scope & License 输入**：确认 PBK 报告的授权/许可/隐私/保留期/共享级别
