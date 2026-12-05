@@ -156,33 +156,6 @@ def _make_metric_request(
     )
 
 
-def _make_claim(
-    *,
-    claim_type: ClaimType = ClaimType.FACT,
-    confidence: ConfidenceLevel = ConfidenceLevel.LOW,
-    metric_request_id: object | None = None,
-    refs: tuple[ProposedEvidenceRef, ...] | None = None,
-) -> ProposedClaim:
-    refs = (
-        refs
-        if refs is not None
-        else (ProposedEvidenceRef(chunk_id=uuid4(), relation=EvidenceRelation.SUPPORTS),)
-    )
-    return ProposedClaim(
-        claim_type=claim_type,
-        statement="Contract-valid claim",
-        subject_entity_ids=[],
-        metric_request_id=metric_request_id,
-        event_time_start=None,
-        event_time_end=None,
-        confidence_level=confidence,
-        evidence_refs=refs,
-        window="2026-Q1",
-        grain="quarterly",
-        timezone="UTC",
-    )
-
-
 def _capture_constructors(monkeypatch: pytest.MonkeyPatch, module: object, *names: str) -> None:
     def constructor(**values: object) -> SimpleNamespace:
         return SimpleNamespace(**values)

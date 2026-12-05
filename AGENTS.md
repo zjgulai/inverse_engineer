@@ -34,7 +34,7 @@
 - Feishu Channel 默认 disabled；私有化 API/account URL、App 凭据引用、传输方式和 scopes 未齐全时，不得构造或启动真实 transport。`connect()` 会访问外部飞书，只能在 F-D1 配置与连通性门禁中显式执行。
 - Foundation 的 1,000 事件离线基准测量的是应用事务提交 P95，不是飞书协议 ACK。真实签名、协议 ACK、事件 delivery 与 scopes 必须在私有化环境单独验收，不能用 fake SDK boundary 的结果代替。
 - Task stage、outbox 与 audit 的恢复和追踪以 PostgreSQL lease、幂等键及 `correlation_id` 为准；Redis/Celery header 和 OpenTelemetry TraceContext 只传递上下文，不能成为业务事实源。
-- 当前 migration head 是 `0015_runtime_integrity_replay`，Knowledge QA 的 schema 边界仍是 `0006_retrieval_runtime`。`Source` 稳定身份只由 `(tenant_key, connector_name, external_id)` 决定，`source_locator` 是可更新位置；禁止把 Wiki/Docx 移动误建成第二个 Source。
+- 当前 migration head 是 `0019_m1a_report_integrity`；`0016`–`0019` 的 M1-A schema 已离线验收（见 `docs/evaluation/project-status.json`），Deployment/Live 边界仍以 `docs/operations/development-verification.md` 为准。Knowledge QA 的 schema 边界仍是 `0006_retrieval_runtime`。`Source` 稳定身份只由 `(tenant_key, connector_name, external_id)` 决定，`source_locator` 是可更新位置；禁止把 Wiki/Docx 移动误建成第二个 Source。
 - `Source.resource_id` 只允许从空值绑定一次，绑定后不得改绑；否则旧 ACL 快照可能被绕过。`root_source_id` 与稳定身份字段同样不可变。
 - `SourceRevision.revision_fingerprint` 表示原生修订身份并负责幂等，`source_hash` 只表示内容相同与 embedding 复用；同内容、不同原生 revision 必须保留两条 lineage。
 - 只有具备非空 locator、SourceSpan、正文和 `untrusted_content=true` 的 Chunk 才能是 active；旧 schema 升级的 Chunk 一律先标 stale，未重新 normalization 前不得召回。

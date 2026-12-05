@@ -313,6 +313,7 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
         "m0_fact_baseline",
         "m1a_quality_gates",
         "m1a_runtime_evidence",
+        "m1a_report_correctness",
         "foundation",
         "knowledge_qa",
         "deep_research_task_1",
@@ -364,6 +365,15 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
             "production composition root, Report 0019, Shadow/Pilot, real "
             "model/connector/Feishu, CI, deployment and live environments are "
             "not evaluated by this subsystem acceptance",
+        ),
+        "m1a_report_correctness": (
+            "implemented",
+            "accepted_offline",
+            "auth_bridge_pilot_ci_deployment_live_not_accepted",
+            "real report domain and Feishu-to-Web auth bridge (RP-D1 "
+            "unapproved, no clickable links), Shadow/Pilot, CI, deployment, "
+            "live environments and production migrator identity are not "
+            "evaluated; historical report/pilot acceptance remains disputed",
         ),
         "foundation": (
             "implemented",
@@ -427,6 +437,7 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
         "m0_fact_baseline",
         "m1a_quality_gates",
         "m1a_runtime_evidence",
+        "m1a_report_correctness",
         "foundation",
         "knowledge_qa",
         "deep_research_task_1",
@@ -439,6 +450,9 @@ def test_canonical_register_loads_and_binds_accepted_status_to_exact_evidence() 
     )
     assert entries["m1a_runtime_evidence"].evidence_refs[0].path == (
         "docs/evaluation/2026-08-09-m1a-runtime-evidence-acceptance.md"
+    )
+    assert entries["m1a_report_correctness"].evidence_refs[0].path == (
+        "docs/evaluation/2026-08-09-m1a-report-correctness-acceptance.md"
     )
 
 

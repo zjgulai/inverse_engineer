@@ -345,7 +345,8 @@ async def _exercise_finish_stage_once_card_events() -> None:
                         text(
                             "SELECT event_type, idempotency_key FROM outbox_events "
                             "WHERE tenant_key = :tenant_key "
-                            "  AND event_type IN ('progress-card.requested', 'completion-card.requested')"
+                            "  AND event_type IN ("
+                            "'progress-card.requested', 'completion-card.requested')"
                         ),
                         {"tenant_key": tenant_key},
                     )

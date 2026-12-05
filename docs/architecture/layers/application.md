@@ -10,8 +10,8 @@
 |---|---|---|
 | Knowledge QA | `app/retrieval/*`、`app/normalization/*` | Task 1–8 offline accepted；真实 Feishu/模型/生产质量 deferred |
 | Deep Research orchestration | `app/research/*`、`app/tasks/*` | Task 1–3 offline accepted；Task 4–10 draft/not evaluated |
-| Worker/Evidence | `app/workers/*`、`app/evidence/*`、`app/validation/*` | M1-A 正在修复 exact material、typed output、metrics、counterevidence 与 ledger |
-| Report/access | `app/reports/*`、`app/security/*` | Report/Pilot 历史 Acceptance disputed；M1-A report/access 尚未完成新 Acceptance |
+| Worker/Evidence | `app/workers/*`、`app/evidence/*`、`app/validation/*` | M1-A runtime/evidence 已离线验收（exact material、typed output、metrics、counterevidence 与 ledger，0016–0018）；Deployment/Live 未验收 |
+| Report/access | `app/reports/*`、`app/security/*` | Report/Pilot 历史 Acceptance disputed；M1-A report correctness 已离线验收（0019），Deployment/Live 未验收 |
 | Evaluation | `app/evaluation/*` | 三态 Gate engine 与 PBK typed replay 已有界 `ACCEPTED_OFFLINE`；KQ overall、CI、Deployment、Live/production 未验收 |
 | Reverse draft | `app/reverse/*`、`docs/reverse_engineering/*` | baseline-preserved draft；不是 canonical Reverse Core 或已发布 Skill |
 
@@ -37,7 +37,7 @@ Reverse Core 必须独立于 GTM、Feishu、OpenAI、SQLAlchemy、Celery 和具�
 
 ## 当前主要缺口
 
-- M1-A dirty implementation 尚未形成新的 integrated Acceptance。
+- M1-A runtime/evidence、quality gates 与 report correctness 已分别 offline accepted；integrated 全量 Acceptance、Deployment 与 Live 仍开放。
 - `DatabaseReportService` 等报告路径仍处于待修边界，历史实现不能作为安全发布证明。
 - Reverse Core、Workflow IR、holdout promotion 和 Skill Release 尚未进入其批准里程碑。
 - Product Teardown/reverse-skill 的方法只能作为候选 evaluator/治理模式，不能直接写入 runtime。

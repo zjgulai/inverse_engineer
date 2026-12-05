@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import CheckConstraint, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -504,12 +505,14 @@ def test_postgresql_0015_to_head_preserves_baseline_fact_and_catalog() -> None:
         command.upgrade(config, "head")
 
         async def assert_head_and_preserved_fact() -> None:
+            current_head = ScriptDirectory.from_config(config).get_current_head()
+            assert current_head is not None
             engine = create_async_engine(database_url)
             try:
                 async with engine.connect() as connection:
                     assert await connection.scalar(
                         text("SELECT version_num FROM alembic_version")
-                    ) == "0018_m1a_worker_execution"
+                    ) == current_head
                     assert await connection.scalar(
                         text(
                             "SELECT display_name FROM tenants "

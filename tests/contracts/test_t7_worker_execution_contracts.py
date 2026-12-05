@@ -77,10 +77,8 @@ def _execution_spec_payload() -> dict[str, object]:
 
 
 def test_worker_model_policy_hash_is_canonical_and_spec_binds_policy() -> None:
-    policy_type = getattr(worker_contracts, "WorkerModelPolicy")  # noqa: B009
-    hash_policy = getattr(  # noqa: B009
-        worker_contracts, "canonical_worker_model_policy_hash"
-    )
+    policy_type = worker_contracts.WorkerModelPolicy
+    hash_policy = worker_contracts.canonical_worker_model_policy_hash
     policy_id = uuid4()
     policy = policy_type(
         schema_version="m1a-worker-model-policy-v1",
@@ -117,10 +115,8 @@ def test_worker_model_policy_hash_is_canonical_and_spec_binds_policy() -> None:
 
 
 def test_worker_execution_spec_hash_is_canonical_and_context_bound() -> None:
-    spec_type = getattr(worker_contracts, "WorkerExecutionSpec")  # noqa: B009
-    hash_spec = getattr(  # noqa: B009
-        worker_contracts, "canonical_worker_execution_spec_hash"
-    )
+    spec_type = worker_contracts.WorkerExecutionSpec
+    hash_spec = worker_contracts.canonical_worker_execution_spec_hash
     payload = _execution_spec_payload()
     spec = spec_type.model_validate(payload)
 
@@ -169,13 +165,8 @@ def test_domain_claim_drafts_require_discriminated_semantics() -> None:
 
 
 def test_verified_membership_reader_name_and_scope_are_explicit() -> None:
-    reader = getattr(  # noqa: B009
-        worker_dependencies, "VerifiedMembershipClaimReader"
-    )
-    database_reader = getattr(  # noqa: B009
-        worker_dependencies,
-        "DatabaseVerifiedMembershipClaimReader",
-    )
+    reader = worker_dependencies.VerifiedMembershipClaimReader
+    database_reader = worker_dependencies.DatabaseVerifiedMembershipClaimReader
     signature = inspect.signature(reader.load_verified_membership)
 
     assert database_reader is not None
@@ -189,9 +180,7 @@ def test_verified_membership_reader_name_and_scope_are_explicit() -> None:
 
 
 def test_counterreview_attestation_is_worker_output_and_v2_membership() -> None:
-    attestation_type = getattr(  # noqa: B009
-        worker_contracts, "CounterreviewAttestation"
-    )
+    attestation_type = worker_contracts.CounterreviewAttestation
     assert {
         "execution_spec_hash",
         "expected_target_claim_ids",

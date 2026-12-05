@@ -48,7 +48,6 @@ from app.workers.contracts import (
 from tests.integration.database_utils import temporary_test_database_url
 from tests.integration.models.test_model_audit_sink import (
     LOCAL_TEST_DATABASE_URL,
-    _seed_task,
 )
 from tests.integration.research.test_orchestrator_execution_specs import (
     _seed_approved_execution_task,
@@ -60,96 +59,6 @@ NOW = datetime(2026, 8, 13, 20, tzinfo=UTC)
 class WorkerDraft(ContractModel):
     label: str
     score: int
-
-
-async def _seed_terminal_worker(
-    database_url: str,
-) -> tuple[object, str, UUID, UUID]:
-    engine, tenant_key, task_id = await _seed_task(database_url)
-    work_item_id = uuid4()
-    worker_run_id = uuid4()
-    lease_generation = uuid4()
-    session_factory = create_session_factory(engine)
-    async with session_factory() as session, session.begin():
-        await session.execute(
-            text(
-                "INSERT INTO research_work_items "
-                "(tenant_key, work_item_id, task_id, work_item_key, work_kind, "
-                "state, payload_hash, attempt, max_attempts) VALUES "
-                "(:tenant_key, :work_item_id, :task_id, :work_item_key, 'worker', "
-                "'pending', :payload_hash, 1, 3)"
-            ),
-            {
-                "tenant_key": tenant_key,
-                "work_item_id": work_item_id,
-                "task_id": task_id,
-                "work_item_key": f"worker-{worker_run_id}",
-                "payload_hash": "a" * 64,
-            },
-        )
-        await session.execute(
-            text(
-                "UPDATE research_work_items SET state = 'running', "
-                "lease_owner = 'channel_radar', lease_generation = :lease_generation, "
-                "lease_expires_at = statement_timestamp() + interval '5 minutes', "
-                "last_heartbeat_at = statement_timestamp(), "
-                "started_at = statement_timestamp(), dispatch_ready_at = NULL "
-                "WHERE tenant_key = :tenant_key AND task_id = :task_id "
-                "AND work_item_id = :work_item_id"
-            ),
-            {
-                "tenant_key": tenant_key,
-                "task_id": task_id,
-                "work_item_id": work_item_id,
-                "lease_generation": lease_generation,
-            },
-        )
-        await session.execute(
-            text(
-                "INSERT INTO research_worker_runs "
-                "(tenant_key, worker_run_id, task_id, work_item_id, worker_name, "
-                "attempt, status, input_hash) VALUES "
-                "(:tenant_key, :worker_run_id, :task_id, :work_item_id, "
-                "'channel_radar', 1, 'running', :input_hash)"
-            ),
-            {
-                "tenant_key": tenant_key,
-                "worker_run_id": worker_run_id,
-                "task_id": task_id,
-                "work_item_id": work_item_id,
-                "input_hash": "a" * 64,
-            },
-        )
-        await session.execute(
-            text(
-                "UPDATE research_work_items SET state = 'succeeded', "
-                "lease_owner = NULL, lease_generation = NULL, lease_expires_at = NULL, "
-                "finished_at = statement_timestamp(), result_hash = :result_hash "
-                "WHERE tenant_key = :tenant_key AND task_id = :task_id "
-                "AND work_item_id = :work_item_id"
-            ),
-            {
-                "tenant_key": tenant_key,
-                "task_id": task_id,
-                "work_item_id": work_item_id,
-                "result_hash": "b" * 64,
-            },
-        )
-        await session.execute(
-            text(
-                "UPDATE research_worker_runs SET status = 'succeeded', "
-                "output_hash = :output_hash, finished_at = statement_timestamp() "
-                "WHERE tenant_key = :tenant_key AND task_id = :task_id "
-                "AND worker_run_id = :worker_run_id"
-            ),
-            {
-                "tenant_key": tenant_key,
-                "task_id": task_id,
-                "worker_run_id": worker_run_id,
-                "output_hash": "b" * 64,
-            },
-        )
-    return engine, tenant_key, task_id, worker_run_id
 
 
 def _request(tenant_key: str, task_id: UUID, worker_run_id: UUID) -> ModelRequest:

@@ -1,7 +1,8 @@
 """经验萃取器 — session 结束后自动触发，把本轮逆向的学习沉淀为结构化文档。
 
 触发方式：
-  1. 手动：rtk .venv/bin/python -m app.reverse.experience --sop sop_a --input-title "PBK报告" --session-summary "..."
+  1. 手动：rtk .venv/bin/python -m app.reverse.experience --sop sop_a
+     --input-title "PBK报告" --session-summary "..."
   2. 自动（推荐）：在 opencode session 结束时，AI 执行此脚本的等价 prompt 链
 
 设计原则：
@@ -14,7 +15,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -81,9 +81,14 @@ def _render_experience_log(
     """把 6 个问题的答案渲染为标准经验日志 Markdown。"""
 
     slug = input_title.lower().replace(" ", "-").replace("/", "-")[:40]
+    description = (
+        f"逆向工程经验复盘。输入：{input_title}（{input_kind}）。"
+        "记录了本轮逆向的关键发现、决策点、踩坑记录和可迁移的方法论。"
+        "触发场景：下次做相同类型逆向时检索本文件。"
+    )
     frontmatter = f"""---
 name: {date}-{sop_id}-{slug}
-description: 逆向工程经验复盘。输入：{input_title}（{input_kind}）。记录了本轮逆向的关键发现、决策点、踩坑记录和可迁移的方法论。触发场景：下次做相同类型逆向时检索本文件。
+description: {description}
 ---"""
 
     sections = []
@@ -119,7 +124,7 @@ def extract_experience_interactive(
     在 AI session 中使用时，AI 不需要调用此函数——直接按 6 个问题生成答案
     并写入对应的 Markdown 文件。此函数是命令行使用的辅助工具。
     """
-    print(f"\n=== 逆向工程经验萃取 ===")
+    print("\n=== 逆向工程经验萃取 ===")
     print(f"SOP: {sop_id} | 输入: {input_title} | 类型: {input_kind}")
     print("请回答以下 6 个问题（每个问题约 2 分钟）：\n")
 
@@ -186,7 +191,8 @@ Q6（给下次同类逆向的3条建议）：
   最重要的3条经验，每条包含「为什么重要」
 
 **输出文件路径**：docs/reverse_engineering/experience_log/{date}-{sop_id}-{slug}.md
-**文件格式**：遵循 docs/reverse_engineering/experience_log/2026-07-29-gtm-report-reverse-experience.md 的格式
+**文件格式**：遵循
+docs/reverse_engineering/experience_log/2026-07-29-gtm-report-reverse-experience.md 的格式
 """
 
 # ── CLI 入口 ──────────────────────────────────────────────────────────────

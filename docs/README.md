@@ -9,7 +9,7 @@
 - M1-A Quality Gates 目前只接受本地三态 engine 与 PBK typed-validator
   replay；fresh KQ replay 的 G5/G7 和 overall 仍是 `NOT_EVALUATED`。
 - Deep Research Task 4–10、Report/Pilot、Reverse Core 与 Skill Factory 尚未获得对应 Acceptance。
-- 当前 working tree 的 M1-A 代码、migration 和计划属于待验收工作，不因文件存在而升级状态。
+- 当前 working tree 的 M1-A runtime/evidence 与 report correctness 批次已离线验收（见 `evaluation/project-status.json`）；其余 M1-A 工作、计划与 Deployment/Live 仍属待验收范围，不因文件存在而升级状态。
 - CI、Deployment、Live、真实 Feishu、真实模型和真实外部 Connector 不能由本地或 synthetic fixture 代替。
 - PostgreSQL 是 Task、权限、Evidence、Claim、Report、预算及后续 Reverse Case 状态的唯一业务事实源；Redis/Celery/TraceContext 只承担可丢弃协调或上下文传递。
 

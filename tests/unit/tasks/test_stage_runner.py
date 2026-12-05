@@ -427,23 +427,12 @@ async def test_celery_broker_publisher_emits_only_work_item_id_and_rejects_body_
 
 @pytest.mark.asyncio
 async def test_celery_publisher_refuses_an_unregistered_outbox_consumer() -> None:
-    from app.config import Settings
     from app.tasks.outbox import (
         BrokerPublishError,
         CeleryBrokerPublisher,
         OutboxMessage,
     )
 
-    settings = Settings.model_construct(
-        redis_url=SecretStr("redis://127.0.0.1:56379/0"),
-        celery_stage_soft_time_limit_seconds=120,
-        celery_stage_hard_time_limit_seconds=150,
-        celery_stage_lease_seconds=180,
-        celery_stage_max_retries=3,
-        celery_publish_max_retries=5,
-        celery_retry_base_seconds=2,
-        celery_retry_max_seconds=30,
-    )
     class _NoopCelery:
         def __init__(self) -> None:
             self.tasks: dict[str, object] = {}

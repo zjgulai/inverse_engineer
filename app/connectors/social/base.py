@@ -188,7 +188,9 @@ class PublicSocialConnector(ABC):
         if capability.available:
             return
         if not capability.limitations:
-            raise connector_failure_error(self.kind, ConnectorFailureCode.SOURCE_UNAVAILABLE, detail)
+            raise connector_failure_error(
+                self.kind, ConnectorFailureCode.SOURCE_UNAVAILABLE, detail
+            )
         raise connector_failure_error(
             self.kind,
             capability.limitations[0].code,

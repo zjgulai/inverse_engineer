@@ -17,20 +17,22 @@ def test_test_database_guard_accepts_exact_suffix_with_query() -> None:
 
 
 @pytest.mark.parametrize(
-    "url",
+    ("url", "expected_fragment"),
     [
-        "postgresql+asyncpg://agent:password@db.internal/gtm_agent",
-        "postgresql+asyncpg://agent:password@db.internal/gtm_agent_testing",
-        "postgresql+asyncpg://agent:password@db.internal/",
-        "sqlite:///gtm_agent_test",
+        ("postgresql+asyncpg://agent:password@db.internal/gtm_agent", "_test"),
+        ("postgresql+asyncpg://agent:password@db.internal/gtm_agent_testing", "_test"),
+        ("postgresql+asyncpg://agent:password@db.internal/", "_test"),
+        ("sqlite:///gtm_agent_test", "scheme"),
     ],
 )
-def test_test_database_guard_rejects_unsafe_targets_without_leaking_url(url: str) -> None:
+def test_test_database_guard_rejects_unsafe_targets_without_leaking_url(
+    url: str, expected_fragment: str
+) -> None:
     with pytest.raises(UnsafeDatabaseTarget) as captured:
         require_test_database_url(SecretStr(url))
 
     assert "password" not in str(captured.value)
-    assert "_test" in str(captured.value)
+    assert expected_fragment in str(captured.value)
 
 
 @pytest.mark.parametrize(

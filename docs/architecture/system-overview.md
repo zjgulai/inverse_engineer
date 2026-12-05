@@ -59,8 +59,8 @@ supersedes: none
 | 范围 | 当前可确认 | 目标 | 主要缺口 |
 |---|---|---|---|
 | 采集 | Feishu/公开源 Connector 合同与大量离线实现 | 可审计只读采集与不可变 Artifact intake | 真实 credential/scope/auth/quota/retention 未验收；Artifact body storage 通路未形成统一合同 |
-| 数据 | PostgreSQL 可靠性、ACL、Evidence、runtime、research 基座 | Reverse Case/Graph/Methodology/Workflow/Lesson/Release 统一事实模型 | Working tree 0016–0018 未验收；Reverse Core schema 尚未进入 M1-B |
-| 应用 | KQ、DR Task 1–3 offline accepted；后续大量 draft | 通用 Application Service + Domain Pack | M1-A correctness、report/access、integrated Acceptance 未完成 |
+| 数据 | PostgreSQL 可靠性、ACL、Evidence、runtime、research 基座 | Reverse Case/Graph/Methodology/Workflow/Lesson/Release 统一事实模型 | M1-A 0016–0019 已离线验收，Deployment/Live 未验收；Reverse Core schema 尚未进入 M1-B |
+| 应用 | KQ、DR Task 1–3 offline accepted；后续大量 draft | 通用 Application Service + Domain Pack | M1-A correctness、report/access 已 offline accepted；integrated Acceptance、Deployment、Live 未完成 |
 | 生产 | FastAPI/Celery factory、loopback compose、fail-closed settings | 单一 production composition、真实部署与灾备证据 | composition root、完整 registry、Docker image/CI、live transport 均缺失或未验收 |
 
 ## 主要端到端链路

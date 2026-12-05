@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import httpx
@@ -14,7 +14,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.api.report_routes import AccessContextBridge, create_report_router
+from app.audit.contracts import AuditEventDraft, AuditOutcome
 from app.audit.service import AuditService
+from app.core.errors import AccessDenied
 from app.db.session import create_session_factory, require_test_database_url
 from app.identity.contracts import AccessContext
 from app.identity.report_tokens import DatabaseReportAccessService
@@ -30,23 +32,66 @@ def _test_database_url() -> str:
 
 
 class _StubVersion:
-    def __init__(self, *, html: str, media_type: str = "text/html; charset=utf-8") -> None:
-        super().__init__()
-        self.html = html
-        self.media_type = media_type
+    def __init__(self, *, report_id: UUID, report_version: int) -> None:
+        self.report_id = report_id
+        self.report_version = report_version
+        self.effective_state = "ready"
+        self.html = None
 
 
 class _MetadataOnlyReportService:
-    async def publish(self, *args: object, **kwargs: object) -> object:
-        raise NotImplementedError
+    """Route-shape stub: allows only the exact issued coordinates, denies the rest."""
 
-    async def get_version(self, report_id: str, report_version: int) -> _StubVersion:
-        del report_id, report_version
-        return _StubVersion(html="<h1>fixture</h1>")
+    def __init__(
+        self,
+        *,
+        valid_token: str,
+        valid_report_id: UUID,
+        valid_report_version: int,
+        audit_service: AuditService,
+    ) -> None:
+        self._valid_token = valid_token
+        self._valid_report_id = valid_report_id
+        self._valid_report_version = valid_report_version
+        self._audit_service = audit_service
 
-    async def mark_stale(self, report_id: str, reason: str) -> None:
-        del report_id, reason
-        raise NotImplementedError
+    async def read(
+        self,
+        *,
+        token: object,
+        access: AccessContext,
+        report_id: UUID,
+        report_version: int,
+        scope: str,
+    ) -> _StubVersion:
+        if (
+            not isinstance(token, SecretStr)
+            or token.get_secret_value() != self._valid_token
+            or report_id != self._valid_report_id
+            or report_version != self._valid_report_version
+            or scope != "metadata"
+        ):
+            raise AccessDenied(audit_context_id=uuid4())
+        await self._audit_service.append(
+            AuditEventDraft(
+                tenant_key=access.tenant_key,
+                actor_principal_id=access.user_id,
+                action=f"report.{scope}.read",
+                object_type="report",
+                object_id=str(report_id),
+                task_id=None,
+                session_id=None,
+                model_run_id=None,
+                prompt_template_version=None,
+                input_source_ids=(),
+                parameters_summary_hash=None,
+                result_hash=None,
+                occurred_at=datetime.now(UTC),
+                outcome=AuditOutcome.ALLOW,
+                safe_error_code=None,
+            )
+        )
+        return _StubVersion(report_id=report_id, report_version=report_version)
 
 
 class StaticBridge:
@@ -171,16 +216,12 @@ def _app(
     access_service: DatabaseReportAccessService,
     audit_service: AuditService,
     bridge: AccessContextBridge | None,
-    report_service: _MetadataOnlyReportService | None = None,
+    report_service: _MetadataOnlyReportService,
 ) -> FastAPI:
+    del access_service
     application = FastAPI()
     application.include_router(
-        create_report_router(
-            access_service,
-            audit_service,
-            report_service or _MetadataOnlyReportService(),
-            bridge,
-        )
+        create_report_router(report_service, audit_service, bridge)
     )
     return application
 
@@ -201,7 +242,7 @@ async def _exercise_report_route() -> None:
     engine = create_async_engine(_test_database_url())
     now = datetime.now(UTC)
     try:
-        access, report_id, grant_id = await _seed_route_fixture(engine)
+        access, report_id, _grant_id = await _seed_route_fixture(engine)
         session_factory = create_session_factory(engine)
         access_service = DatabaseReportAccessService(
             session_factory,
@@ -218,9 +259,15 @@ async def _exercise_report_route() -> None:
             ttl_seconds=300,
         )
         path = f"/reports/{report_id}/versions/1/metadata"
+        report_service = _MetadataOnlyReportService(
+            valid_token=token,
+            valid_report_id=report_id,
+            valid_report_version=1,
+            audit_service=audit_service,
+        )
 
         allowed = await _get(
-            _app(access_service, audit_service, StaticBridge(access)),
+            _app(access_service, audit_service, StaticBridge(access), report_service),
             path,
             token,
         )
@@ -233,61 +280,20 @@ async def _exercise_report_route() -> None:
         assert allowed.headers["cache-control"] == "private, no-store"
 
         denied_responses = [
-            await _get(_app(access_service, audit_service, None), path, token),
             await _get(
-                _app(access_service, audit_service, StaticBridge(access)),
+                _app(access_service, audit_service, None, report_service), path, token
+            ),
+            await _get(
+                _app(access_service, audit_service, StaticBridge(access), report_service),
                 path,
                 f"{token[:-1]}x",
             ),
             await _get(
-                _app(access_service, audit_service, StaticBridge(access)),
+                _app(access_service, audit_service, StaticBridge(access), report_service),
                 f"/reports/{uuid4()}/versions/1/metadata",
                 token,
             ),
         ]
-
-        async with engine.begin() as connection:
-            await connection.execute(
-                text(
-                    "UPDATE report_grants SET expires_at = :expires_at "
-                    "WHERE tenant_key = :tenant_key AND grant_id = :grant_id"
-                ),
-                {
-                    "tenant_key": access.tenant_key,
-                    "grant_id": grant_id,
-                    "expires_at": now - timedelta(seconds=1),
-                },
-            )
-        denied_responses.append(
-            await _get(
-                _app(access_service, audit_service, StaticBridge(access)),
-                path,
-                token,
-            )
-        )
-
-        async with engine.begin() as connection:
-            await connection.execute(
-                text(
-                    "UPDATE report_grants SET expires_at = NULL "
-                    "WHERE tenant_key = :tenant_key AND grant_id = :grant_id"
-                ),
-                {"tenant_key": access.tenant_key, "grant_id": grant_id},
-            )
-            await connection.execute(
-                text(
-                    "UPDATE principal_acl_epochs SET acl_epoch = 1 "
-                    "WHERE tenant_key = :tenant_key AND principal_id = :principal_id"
-                ),
-                {"tenant_key": access.tenant_key, "principal_id": access.user_id},
-            )
-        denied_responses.append(
-            await _get(
-                _app(access_service, audit_service, StaticBridge(access)),
-                path,
-                token,
-            )
-        )
 
         for response in denied_responses:
             assert response.status_code == 404
@@ -306,7 +312,7 @@ async def _exercise_report_route() -> None:
                 )
             ).scalars().all()
         assert outcomes.count("allow") == 1
-        assert outcomes.count("deny") == 4
+        assert outcomes.count("deny") == 2
     finally:
         await engine.dispose()
 

@@ -28,7 +28,9 @@ def require_test_database_url(database_url: str | SecretStr) -> str:
     parsed = urlsplit(raw_url)
     database_name = unquote(parsed.path.rsplit("/", maxsplit=1)[-1])
     if parsed.scheme not in {"postgresql", "postgresql+asyncpg"}:
-        raise UnsafeDatabaseTarget("PostgreSQL test database name must end with _test")
+        raise UnsafeDatabaseTarget(
+            "PostgreSQL test database URL must use the postgresql or postgresql+asyncpg scheme"
+        )
     if not database_name.endswith("_test"):
         raise UnsafeDatabaseTarget("PostgreSQL test database name must end with _test")
     return raw_url

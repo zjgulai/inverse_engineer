@@ -11,14 +11,13 @@ The script wires together:
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import sys
 
 import uvicorn
 
-from app.channel.feishu import build_feishu_channel
 from app.channel.contracts import InboundEvent
+from app.channel.feishu import build_feishu_channel
 from app.config import Settings
 from app.main import create_app
 
@@ -51,14 +50,14 @@ def main() -> None:
     if not settings.feishu_channel_enabled:
         logger.warning(
             "FEISHU_CHANNEL_ENABLED=false — starting in stub mode "
-            "(no Feishu connection, only /healthz available)"
+            "(no Feishu connection, only /health/live and /health/ready available)"
         )
         app = create_app(settings=settings)
-        uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")  # noqa: S104
+        uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
         return
 
     inbound_handler = _LoggingInboundHandler()
-    channel = build_feishu_channel(settings, inbound_handler)  # type: ignore[arg-type]
+    channel = build_feishu_channel(settings, inbound_handler)
 
     app = create_app(
         settings=settings,
@@ -66,7 +65,7 @@ def main() -> None:
         feishu_webhook=channel,       # Webhook fallback on /integrations/feishu/events
     )
 
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")  # noqa: S104
+    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
 
 
 if __name__ == "__main__":

@@ -49,7 +49,9 @@ def _source(
         source_id=SOURCE_ID,
         connector_name=connector_name,
         source_locator=source_locator,
-        source_tier=SourceTier.T2 if connector_name is ConnectorKind.OFFICIAL_FILING else SourceTier.T4,
+        source_tier=(
+            SourceTier.T2 if connector_name is ConnectorKind.OFFICIAL_FILING else SourceTier.T4
+        ),
         resource_id=None,
         root_source_id=None,
     )
@@ -681,7 +683,8 @@ async def test_news_discover_and_fetch_returns_forbidden_artifact() -> None:
     finally:
         await client.aclose()
 
-    assert any("/api/v2/doc/doc?query=global+market&mode=ArtList&format=JSON&maxrecords=20" in value for value in calls)
+    expected_query = "/api/v2/doc/doc?query=global+market&mode=ArtList&format=JSON&maxrecords=20"
+    assert any(expected_query in value for value in calls)
     assert len(found) == 1
     assert found[0].connector_name is ConnectorKind.NEWS
     locator = found[0].source_locator

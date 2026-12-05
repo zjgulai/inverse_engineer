@@ -14,7 +14,6 @@ from app.models.contracts import (
     ModelRequest,
     canonical_typed_model_output,
 )
-from app.models.gateway import TypedModelOutputReplay
 from app.models.openai_compatible import (
     ModelGatewayError,
     ModelInvocationAudit,
@@ -61,10 +60,6 @@ class ExactReplay:
     ) -> WorkerDraft | None:
         del request, output_type, execution_spec_hash, context_validator
         return WorkerDraft(label="relevant", score=9)
-
-
-def _requires_replay_port(port: TypedModelOutputReplay) -> TypedModelOutputReplay:
-    return port
 
 
 def _request() -> ModelRequest:

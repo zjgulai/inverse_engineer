@@ -32,14 +32,13 @@
 
 ## Schema 状态
 
-- 已接受的 canonical migration boundary 仍是 `0015_runtime_integrity_replay`。
-- 当前 working tree 出现 `0016`–`0018` 及配套 ledger/dossier/worker 改动，但仍属于 M1-A 待验收范围。
-- 代码或 Alembic head 的出现不自动修改 `project-status.json`。
+- 已离线验收的 migration 边界：`0018_m1a_worker_execution_integrity`（m1a_runtime_evidence）与 `0019_m1a_report_integrity`（m1a_report_correctness），见 `project-status.json`。
+- Alembic 代码 head 为 `0019_m1a_report_integrity`；代码或 Alembic head 的出现不自动修改 `project-status.json`。
 - Reverse Core 的 Case/ArtifactSnapshot/EvidenceUnit/CapabilityGraph 等目标模型属于 M1-B，当前不得提前声明 canonical。
 
 ## 风险与缺口
 
-- dirty tree 内 migration head 与已验收 0015 边界存在阶段性差异，需要 M1-A clean-install/upgrade 验证。
+- Deployment/Live 与 clean-install/upgrade 的生产验证仍未执行（NOT_EVALUATED）；离线 upgrade/replay 验收见对应 Acceptance 文档。
 - 尚无 canonical Reverse Core schema。
 - 未来文档路径迁移涉及 Evidence path/hash，必须原子更新 ledger 与生成视图。
 

@@ -50,6 +50,15 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# Chinese UI copy keeps fullwidth punctuation by design; file-level noqa for RUF001
+# is mis-reported as unused by RUF100, so suppress at the config level instead.
+"app/channel/cards/completion.py" = ["RUF001"]
+"app/channel/cards/progress.py" = ["RUF001"]
+"tests/integration/test_feishu_report_flow.py" = ["RUF001"]
+"tests/unit/channel/test_completion_card.py" = ["RUF001"]
+"tests/unit/channel/test_progress_card.py" = ["RUF001"]
+
 [tool.mypy]
 python_version = "3.12"
 plugins = ["pydantic.mypy"]

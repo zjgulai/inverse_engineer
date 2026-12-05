@@ -40,15 +40,25 @@ def _test_database_url() -> str:
 
 @pytest.fixture(scope="module", autouse=True)
 def migration_environment() -> Iterator[None]:
-    previous = os.environ.get("ALEMBIC_DATABASE_URL")
-    os.environ["ALEMBIC_DATABASE_URL"] = _test_database_url()
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("ALEMBIC_DATABASE_URL", None)
-        else:
-            os.environ["ALEMBIC_DATABASE_URL"] = previous
+    from tests.integration.database_utils import temporary_test_database_url
+
+    with temporary_test_database_url(LOCAL_TEST_DATABASE_URL, "identity_schema") as database_url:
+        previous_alembic = os.environ.get("ALEMBIC_DATABASE_URL")
+        previous_test = os.environ.get("TEST_DATABASE_URL")
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        os.environ["TEST_DATABASE_URL"] = database_url
+        try:
+            command.upgrade(Config("alembic.ini"), "head")
+            yield
+        finally:
+            if previous_alembic is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous_alembic
+            if previous_test is None:
+                os.environ.pop("TEST_DATABASE_URL", None)
+            else:
+                os.environ["TEST_DATABASE_URL"] = previous_test
 
 
 def _alembic_config() -> Config:

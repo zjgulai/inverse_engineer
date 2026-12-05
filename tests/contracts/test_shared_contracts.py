@@ -300,6 +300,8 @@ def test_evidence_metric_and_observation_contracts_round_trip() -> None:
         observation_id=UUID("00000000-0000-4000-8000-000000000021"),
         tenant_key="tenant-a",
         task_id=TASK_ID,
+        source_id=SOURCE_ID,
+        chunk_id=UUID("00000000-0000-4000-8000-000000000023"),
         source_revision_id=REVISION_ID,
         source_locator="docx://doc_123/block_7",
         statement="样本中企业客户询盘增加。",

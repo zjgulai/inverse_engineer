@@ -401,15 +401,24 @@ async def _exercise_repository() -> None:
 
 
 def test_repository_enforces_tenant_isolation_idempotency_and_atomic_evidence() -> None:
-    previous = os.environ.get("ALEMBIC_DATABASE_URL")
-    os.environ["ALEMBIC_DATABASE_URL"] = _test_database_url()
-    try:
-        command.upgrade(Config("alembic.ini"), "head")
-        asyncio.run(_exercise_repository())
-        with pytest.raises(DBAPIError, match="duplicate content revisions"):
-            command.downgrade(Config("alembic.ini"), "0004_runtime_correlation")
-    finally:
-        if previous is None:
-            os.environ.pop("ALEMBIC_DATABASE_URL", None)
-        else:
-            os.environ["ALEMBIC_DATABASE_URL"] = previous
+    from tests.integration.database_utils import temporary_test_database_url
+
+    with temporary_test_database_url(LOCAL_TEST_DATABASE_URL, "evidence_repo") as database_url:
+        previous_alembic = os.environ.get("ALEMBIC_DATABASE_URL")
+        previous_test = os.environ.get("TEST_DATABASE_URL")
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        os.environ["TEST_DATABASE_URL"] = database_url
+        try:
+            command.upgrade(Config("alembic.ini"), "head")
+            asyncio.run(_exercise_repository())
+            with pytest.raises(DBAPIError, match="duplicate content revisions"):
+                command.downgrade(Config("alembic.ini"), "0004_runtime_correlation")
+        finally:
+            if previous_alembic is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous_alembic
+            if previous_test is None:
+                os.environ.pop("TEST_DATABASE_URL", None)
+            else:
+                os.environ["TEST_DATABASE_URL"] = previous_test
