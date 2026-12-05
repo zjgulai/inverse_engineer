@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import json
 import os
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -21,15 +23,44 @@ from app.connectors.contracts import (
 from app.connectors.feishu.events import FeishuEventHintKind, normalize_feishu_document_event
 from app.connectors.sync import DatabaseSourceSyncService, SyncDisposition
 from app.db.session import create_session_factory, require_test_database_url
+from tests.integration.database_utils import temporary_test_database_url
 
-LOCAL_TEST_DATABASE_URL = (
-    "postgresql+asyncpg://gtm_agent_test:local_only_gtm_agent_test@"
-    "127.0.0.1:55433/gtm_agent_test"
-)
+# The shared gtm_agent_test database sits at a drifted stamp, so provisioning
+# must replay a disposable database instead of upgrading whatever it points at.
+M1A_REPORT_MIGRATION_REVISION = "0019_m1a_report_integrity"
 
 
 def _test_database_url() -> str:
-    return require_test_database_url(os.environ.get("TEST_DATABASE_URL", LOCAL_TEST_DATABASE_URL))
+    if os.environ.get("M1A_EVIDENCE_TEST_DATABASE_APPROVED") != "approved":
+        raise RuntimeError("M1A_EVIDENCE_TEST_DATABASE_APPROVED=approved is required")
+    database_url = os.environ.get("M1A_EVIDENCE_TEST_DATABASE_URL")
+    if database_url is None:
+        raise RuntimeError("M1A_EVIDENCE_TEST_DATABASE_URL is required")
+    return require_test_database_url(database_url)
+
+
+@contextmanager
+def _provisioned_database() -> Iterator[str]:
+    """Provision a disposable database replayed to the M1-A report migration."""
+
+    base_url = _test_database_url()
+    with temporary_test_database_url(base_url, "stale_source") as database_url:
+        previous = os.environ.get("ALEMBIC_DATABASE_URL")
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        config = Config("alembic.ini")
+        try:
+            command.upgrade(config, M1A_REPORT_MIGRATION_REVISION)
+        finally:
+            if previous is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous
+        yield database_url
+
+
+def _run_scenario(scenario: Callable[[str], Awaitable[None]]) -> None:
+    with _provisioned_database() as database_url:
+        asyncio.run(scenario(database_url))
 
 
 def _sha(value: str) -> str:
@@ -209,8 +240,8 @@ def _active(source: SourceRef, native_revision: str, source_hash: str) -> RawArt
     )
 
 
-async def _exercise_partial_refresh_and_delete() -> None:
-    engine = create_async_engine(_test_database_url())
+async def _exercise_partial_refresh_and_delete(database_url: str) -> None:
+    engine = create_async_engine(database_url)
     try:
         source, old_revision_id, locator_hashes = await _insert_source(
             engine,
@@ -310,8 +341,8 @@ async def _exercise_partial_refresh_and_delete() -> None:
         await engine.dispose()
 
 
-async def _exercise_hint_idempotency() -> None:
-    engine = create_async_engine(_test_database_url())
+async def _exercise_hint_idempotency(database_url: str) -> None:
+    engine = create_async_engine(database_url)
     try:
         source, revision_id, _ = await _insert_source(
             engine,
@@ -373,26 +404,8 @@ async def _exercise_hint_idempotency() -> None:
 
 
 def test_partial_refresh_clones_only_unchanged_chunks_and_delete_stales_all() -> None:
-    previous = os.environ.get("ALEMBIC_DATABASE_URL")
-    os.environ["ALEMBIC_DATABASE_URL"] = _test_database_url()
-    try:
-        command.upgrade(Config("alembic.ini"), "head")
-        asyncio.run(_exercise_partial_refresh_and_delete())
-    finally:
-        if previous is None:
-            os.environ.pop("ALEMBIC_DATABASE_URL", None)
-        else:
-            os.environ["ALEMBIC_DATABASE_URL"] = previous
+    _run_scenario(_exercise_partial_refresh_and_delete)
 
 
 def test_duplicate_event_is_only_a_single_non_authoritative_sync_hint() -> None:
-    previous = os.environ.get("ALEMBIC_DATABASE_URL")
-    os.environ["ALEMBIC_DATABASE_URL"] = _test_database_url()
-    try:
-        command.upgrade(Config("alembic.ini"), "head")
-        asyncio.run(_exercise_hint_idempotency())
-    finally:
-        if previous is None:
-            os.environ.pop("ALEMBIC_DATABASE_URL", None)
-        else:
-            os.environ["ALEMBIC_DATABASE_URL"] = previous
+    _run_scenario(_exercise_hint_idempotency)
