@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,6 +17,12 @@ from app.db.session import create_session_factory
 from app.reverse_adapters.postgres.repositories import ReverseCaseRepository
 from app.reverse_adapters.report.pbk_parser import PBKReportParser
 from app.reverse_core.capability.graph import DefectBinding, build_as_is_graph
+from app.reverse_core.evaluation.contracts import (
+    Dimension,
+    DimensionScore,
+    EvaluationRun,
+    EvaluationType,
+)
 from app.reverse_core.methodology.builder import build_improved_methodology
 from app.reverse_core.workflow.ir import build_pbk_workflow_ir
 from tests.integration.db.test_m1a_evidence_integrity_schema import _database_at
@@ -55,8 +62,6 @@ def test_persist_improved_plan() -> None:
                 os.environ["ALEMBIC_DATABASE_URL"] = previous
 
         async def exercise() -> tuple[int, int, int, int]:
-            from datetime import UTC, datetime
-
             engine = create_async_engine(database_url)
             async with engine.begin() as connection:
                 await connection.execute(
@@ -133,3 +138,77 @@ def test_persist_improved_plan() -> None:
     assert workflows == 1
     assert mappings == 11
     assert steps == 10
+
+
+def test_persist_evaluation_runs() -> None:
+    with _database_at(REVERSE_REVISION) as (database_url, _config):
+        previous = os.environ.get("ALEMBIC_DATABASE_URL")
+        os.environ["ALEMBIC_DATABASE_URL"] = database_url
+        try:
+            command.upgrade(Config("alembic.ini"), "head")
+        finally:
+            if previous is None:
+                os.environ.pop("ALEMBIC_DATABASE_URL", None)
+            else:
+                os.environ["ALEMBIC_DATABASE_URL"] = previous
+
+        async def exercise() -> int:
+            engine = create_async_engine(database_url)
+            case_id = uuid4()
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO public.reverse_cases "
+                        "(tenant_key, case_id, title, created_at) "
+                        "VALUES ('case-tenant', :case_id, 'Eval case', :now)"
+                    ),
+                    {
+                        "case_id": case_id,
+                        "now": datetime(2026, 12, 5, tzinfo=UTC),
+                    },
+                )
+            run = EvaluationRun(
+                tenant_key="case-tenant",
+                case_id=case_id,
+                evaluation_run_id=uuid4(),
+                evaluation_type=EvaluationType.ORIGINAL_DIFFERENTIAL,
+                dimension_scores=(
+                    DimensionScore(
+                        dimension=Dimension.CAPABILITY, status="PASS", score=100.0
+                    ),
+                    DimensionScore(
+                        dimension=Dimension.EVIDENCE, status="PASS", score=100.0
+                    ),
+                    DimensionScore(
+                        dimension=Dimension.GENERALIZATION,
+                        status="NOT_EVALUATED",
+                        score=None,
+                    ),
+                    DimensionScore(
+                        dimension=Dimension.EXECUTABILITY,
+                        status="NOT_EVALUATED",
+                        score=None,
+                    ),
+                    DimensionScore(
+                        dimension=Dimension.FIDELITY, status="PASS", score=100.0
+                    ),
+                ),
+            )
+            repository = ReverseCaseRepository(create_session_factory(engine))
+            await repository.save_evaluation_runs(
+                tenant_key="case-tenant",
+                case_id=case_id,
+                runs=(run,),
+            )
+            async with engine.connect() as connection:
+                rows = int(
+                    await connection.scalar(
+                        text("SELECT count(*) FROM public.reverse_evaluation_runs")
+                    )
+                )
+            await engine.dispose()
+            return rows
+
+        rows = asyncio.run(exercise())
+
+    assert rows == 1

@@ -16,6 +16,7 @@ from app.db.models.reverse import (
     ReverseCapabilityNode,
     ReverseCase,
     ReverseContractRevision,
+    ReverseEvaluationRun,
     ReverseEvidenceUnit,
     ReverseMethodologyRevision,
     ReverseWorkflowRevision,
@@ -26,6 +27,7 @@ from app.reverse_core.case.contracts import (
     ReverseEngineeringCase,
     ReverseEngineeringContractRevision,
 )
+from app.reverse_core.evaluation.contracts import EvaluationRun
 from app.reverse_core.evidence.contracts import EvidenceUnit
 from app.reverse_core.methodology.contracts import MethodologyRevision
 from app.reverse_core.workflow.contracts import WorkflowRevision
@@ -217,4 +219,29 @@ class ReverseCaseRepository:
                     payload_sha256=workflow_hash,
                 )
             )
+            await session.flush()
+
+    async def save_evaluation_runs(
+        self,
+        *,
+        tenant_key: str,
+        case_id: UUID,
+        runs: tuple[EvaluationRun, ...],
+    ) -> None:
+        """Append evaluation runs with their three-state gate summaries."""
+        async with self._session_factory() as session, session.begin():
+            for run in runs:
+                payload, payload_hash = _sealed_payload(run)
+                session.add(
+                    ReverseEvaluationRun(
+                        tenant_key=tenant_key,
+                        case_id=case_id,
+                        evaluation_run_id=run.evaluation_run_id,
+                        evaluation_type=run.evaluation_type.value,
+                        release_allowed=run.release_allowed,
+                        weighted_total=run.weighted_total,
+                        payload=payload,
+                        payload_sha256=payload_hash,
+                    )
+                )
             await session.flush()
